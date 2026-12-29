@@ -41,7 +41,7 @@ pinned repo, `agent-cadence path guides/builder.md` prints a guide's path (with 
 
 The rules themselves are `docs/cadence.md` (in a pinned repo, the file `agent-cadence path cadence.md`
 prints; with no launcher, `files/docs/cadence.md` in the `[agent-cadence]` `source` at its `ref`) — worktrees (§1), the ledger `docs/ledger/`
-(one file per entry, written only through `scripts/ledger.py`; an older repo's one-file `docs/technical_debt.md` until `--split`; §2, §2.12), what needs the person (§3.3: on its
+(one file per entry, written only through `agent-cadence run ledger.py`; an older repo's one-file `docs/technical_debt.md` until `--split`; §2, §2.12), what needs the person (§3.3: on its
 ledger entry where `docs/ledger/README.md` declares `Ledgerboard: 4`, elsewhere on the attention board, `docs/user_attention/`), and the review and merge loop (§4).
 In a pinned repo the procedures below are in the pinned tree too
 (`agent-cadence path procedures/cadence.md`).
@@ -70,8 +70,8 @@ repo that keeps its questions on the board, with `ledger.py set` (§2.4.8).
 - **ContractMatch pins a commit of this repo.** A merge here changes no app until ContractMatch moves its pin, in a
   pull request of its own. Say in the pull request what an app has to change, and add a line to `CHANGELOG.md` under
   *Unreleased*.
-- **Keep the public interface working:** `CardListConfig`, `CardListDataSource`, `HttpResponseMapper` and the exported
-  providers. Add an optional field with today's behaviour as its default. Removing or renaming one, or changing a
+- **Keep the public interface working:** `CardListConfig`, `CardListDataSource`, `HttpResponseMapper` and the
+  providers an app reads or overrides. Add an optional field with today's behaviour as its default. Removing or renaming one, or changing a
   default, is the person's decision.
 - **Checks.** `bash tools/precheck.sh` is the merge gate (`docs/cadence.toml`): it runs `flutter analyze` and
   `flutter test`, and needs this repo's container, since the host has no Flutter. A pull request from a fork, or from
@@ -150,6 +150,8 @@ lib/
 │   └── sort_option.dart             # SortOption: caller-defined sort with id, label, comparator (byField, byExtra factories)
 ├── providers/
 │   ├── data_source_provider.dart    # Must be overridden in ProviderScope
+│   ├── kanban_providers.dart        # The board: columns in stage order, and each column's items
+│   ├── view_mode_provider.dart      # List view or board view
 │   ├── items_provider.dart          # itemsProvider, itemCacheProvider, itemToListIndexProvider, itemMapProvider, listCountsProvider
 │   ├── lists_provider.dart          # listConfigsProvider, currentListIdProvider, currentListConfigProvider
 │   ├── actions_provider.dart        # CardListActions: moveItem, reorderItems, loadItemDetail
@@ -160,11 +162,14 @@ lib/
 │   └── home_screen.dart             # Main screen: app bar with list dropdown selector, sort dropdown, card list, drawer
 ├── widgets/
 │   ├── drawer_menu.dart             # Navigation drawer: list selection, context switcher, counts
+│   ├── kanban_board.dart            # The board view: columns, drag between them
+│   ├── kanban_card.dart             # A card on the board
 │   ├── list_settings_dialog.dart    # List config editor (name, icon, color)
 │   └── related_items_section.dart   # Related item links with API fallback for unvisited lists
 ├── status_card.dart                 # Card widget: swipe, expand/collapse, action icons, related items
 ├── status_card_list.dart            # ReorderableListView wrapper for StatusCards
 ├── status_card_list_example.dart    # Bridge: transforms ListConfig.buttons → statusIcons for StatusCardList
+├── utils/confirm_dialogs.dart       # The confirm dialog for a permanent delete
 ├── utils/constants.dart             # Icon maps (iconMap, iconMapForLists), available colors, DefaultListIds
 └── main.dart                        # App entry: initializes InMemoryDataSource, provides via ProviderScope
 ```
@@ -186,7 +191,7 @@ The engine's `HomeScreen` is the entry point. Consumers don't build their own sc
 
 **SortOption**: Plain Dart class (not Freezed — contains `Comparator`). Fields: `id`, `label`, `comparator?`. Factories: `SortOption.byField()`, `SortOption.byExtra()`. Static: `SortOption.manual`, `SortOption.defaults`. Equality by `id`.
 
-**CardListConfig**: Optional builder callbacks — `collapsedBuilder`, `expandedBuilder`, `trailingBuilder`, `subtitleBuilder`. Optional `drawerItems` (`List<Widget>?`) for extra navigation drawer entries. Optional `drawerHeader` (`Widget?`) for custom drawer header. Optional `sortOptions` (`List<SortOption>?`) for sort dropdown (null = `SortOption.defaults`). Optional `onContextChanged` (`Future<void> Function(String)?`) callback for app-controlled context switching — when provided, the library delegates all provider mutations to the app instead of handling them internally. When null, engine uses default rendering/behavior.
+**CardListConfig** (`lib/models/card_list_config.dart` has every field; read it before adding one): Optional builder callbacks — `collapsedBuilder`, `expandedBuilder`, `trailingBuilder`, `subtitleBuilder`. Optional `drawerItems` (`List<Widget>?`) for extra navigation drawer entries. Optional `drawerHeader` (`Widget?`) for custom drawer header. Optional `sortOptions` (`List<SortOption>?`) for sort dropdown (null = `SortOption.defaults`). Optional `onContextChanged` (`Future<void> Function(String)?`) callback for app-controlled context switching — when provided, the library delegates all provider mutations to the app instead of handling them internally. When null, engine uses default rendering/behavior.
 
 ## Tests
 
@@ -207,6 +212,7 @@ test/
 │   ├── lists_provider_test.dart         # Config loading, currentListId, setSortMode, updateConfig
 │   ├── actions_provider_test.dart       # moveItem, reorderItems, loadItemDetail
 │   └── context_provider_test.dart       # Non-multi-context returns empty, DataContext model
+├── status_card_move_failure_test.dart   # A move that fails puts the card back
 └── widget_test.dart                     # Full widget test: render items, switch lists via drawer
 ```
 
