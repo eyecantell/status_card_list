@@ -86,6 +86,7 @@
 # base branch: the row is then unknown without it (agent-cadence#TD-426).
 #
 #   precheck = "pdm install && pdm run agent-cadence run lint.py && pdm run test"
+precheck = "bash tools/precheck.sh"
 #
 # lint.py runs the rules of the [lint] table, the last of this file, and fails while that is commented out: leave it
 # out of the command until then (agent-cadence#TD-335). It comes after the install, in the repo's own environment,
@@ -122,6 +123,8 @@
 # repo is public, or about to be, so machine names stay out of it. Unset reads as "on".
 #
 #   ledger-ids-host = "off"
+# This repo is public.
+ledger-ids-host = "off"
 
 # --- whether the publish gate must run with the machine's names (agent-cadence#TD-189, cadence.md §9.18): read
 # from this file only. A public repo's precheck runs `git ls-files -z | cadence_layer.py
@@ -161,12 +164,9 @@
 # ESLint, where git tracks an `eslint.config.*` (agent-cadence#TD-334). The table stays below every key, so that one
 # uncommented above does not land inside it.
 [lint]
-set = "2027-02"
-tiers = "all"
-type-checker = "on"
+set = "none"
+none-why = "Dart only: flutter analyze, in tools/precheck.sh, is the lint"
 
-# The agent-cadence this repo runs (agent-cadence#TD-129): `source` is never moved by a bump, and `ref` is a
-# full commit, moved by `agent-cadence bump` in a reviewed PR. Written by `adopt`.
 [agent-cadence]
 source = "https://github.com/ShiftLead/agent-cadence.git"
 ref = "51d1e5525967c1643883ff0b75a0e7d20786b82d"

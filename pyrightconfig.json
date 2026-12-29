@@ -1,6 +1,0 @@
-{
-  "typeCheckingMode": "basic",
-  "reportIgnoreCommentWithoutRule": "error",
-  "reportUnnecessaryTypeIgnoreComment": "error",
-  "pythonVersion": "3.13"
-}
