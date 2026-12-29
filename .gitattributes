@@ -1,0 +1,9 @@
+# Line endings (cadence.md §7.14, agent-cadence#TD-187): every text file is LF in the repository and in every
+# checkout, whatever a clone's core.autocrlf says. A file that must be CRLF says so below.
+# SEED: the repo owns this file — add its own patterns, keep the first rule.
+* text=auto eol=lf
+
+# Windows scripts, run by cmd.exe or PowerShell, keep CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
