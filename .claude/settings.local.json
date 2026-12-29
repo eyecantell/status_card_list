@@ -13,5 +13,6 @@
       "Bash(dart pub get:*)",
       "Bash(dart analyze:*)"
     ]
-  }
+  },
+  "autoMemoryDirectory": "/var/tmp/shiftlead-1000/a07f67bf/ao-adopt-pwp66kyf/status_card_list/docs/claude-memory"
 }
