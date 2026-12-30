@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`ItemsNotifier.sortItems()` public method** — sorting logic moved to `SortOption` comparators and `InMemoryDataSource`.
 
 ### Fixed
+- **Context switch while a list loads** — `ItemsNotifier` no longer writes its state after it has been disposed, which raised an uncaught `Bad state: Tried to use ItemsNotifier after dispose was called`. Apps need no change beyond moving their pin.
 - Card flash on move eliminated by optimistic removal
 - Expanded card spinner not resolving after detail fetch
 - Smooth collapse animation when card is moved to another list
