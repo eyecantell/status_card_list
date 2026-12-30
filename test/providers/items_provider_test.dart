@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -130,12 +132,70 @@ void main() {
       expect(spy.loadItemsCallCount, initialCount + 2);
     });
   });
+
+  group('disposed mid-load', () {
+    // A context switch invalidates itemsProvider while a load is in flight;
+    // when the old load returns, its notifier is disposed and must not write
+    // state (that threw "Tried to use ItemsNotifier after dispose").
+    Future<void> runSwitchMidLoad({required bool failLoad}) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final inner = InMemoryDataSource(prefs);
+      await inner.initialize();
+      final spy = _SpyDataSource(inner);
+      final gate = Completer<void>();
+      spy.firstLoadGate = gate;
+      spy.failFirstLoad = failLoad;
+
+      final c = ProviderContainer(
+        overrides: [
+          dataSourceProvider.overrideWithValue(spy),
+        ],
+      );
+      addTearDown(c.dispose);
+      final sub = c.listen(itemsProvider, (_, __) {});
+      addTearDown(sub.close);
+
+      // Wait until the first load is parked in loadItems.
+      final start = DateTime.now();
+      while (spy.loadItemsCallCount == 0) {
+        if (DateTime.now().difference(start) > const Duration(seconds: 5)) {
+          fail('first load never reached loadItems');
+        }
+        await Future.delayed(const Duration(milliseconds: 10));
+      }
+
+      // The switch: the old notifier is disposed, a new one loads.
+      c.invalidate(itemsProvider);
+      final items = await waitForData(c, itemsProvider);
+      expect(items, isNotEmpty);
+
+      // The old load returns to a disposed notifier: no error may escape.
+      gate.complete();
+      await Future.delayed(const Duration(milliseconds: 50));
+      expect(c.read(itemsProvider).value, items);
+    }
+
+    test('a load that returns after dispose writes nothing', () async {
+      await runSwitchMidLoad(failLoad: false);
+    });
+
+    test('a load that fails after dispose writes nothing', () async {
+      await runSwitchMidLoad(failLoad: true);
+    });
+  });
 }
 
 /// Wraps a real data source and counts [loadItems] calls.
 class _SpyDataSource implements CardListDataSource {
   final CardListDataSource _inner;
   int loadItemsCallCount = 0;
+
+  /// When set, the first [loadItems] call waits on it before returning.
+  Completer<void>? firstLoadGate;
+
+  /// When set, the first [loadItems] call throws once its gate opens.
+  bool failFirstLoad = false;
 
   _SpyDataSource(this._inner);
 
@@ -146,8 +206,14 @@ class _SpyDataSource implements CardListDataSource {
     int limit = 50,
     int offset = 0,
     String? searchQuery,
-  }) {
+  }) async {
     loadItemsCallCount++;
+    final gate = firstLoadGate;
+    if (gate != null) {
+      firstLoadGate = null;
+      await gate.future;
+      if (failFirstLoad) throw StateError('load failed');
+    }
     return _inner.loadItems(
         listId: listId, sortMode: sortMode, limit: limit, offset: offset, searchQuery: searchQuery);
   }

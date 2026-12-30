@@ -96,6 +96,8 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
           if (!completer.isCompleted) completer.complete();
         });
         await completer.future;
+        // A context switch disposes this notifier; its replacement loads.
+        if (!mounted) return;
       }
 
       final currentConfig = _ref.read(currentListConfigProvider);
@@ -109,11 +111,15 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
         searchQuery: searchQuery,
       );
 
+      // Disposed mid-load (a context switch invalidates itemsProvider): the
+      // replacement notifier has its own load, and writing here would throw.
+      if (!mounted) return;
       state = AsyncValue.data(page.items);
       _ref.read(itemsTotalCountProvider.notifier).state = page.totalCount;
       _ref.read(itemsHasMoreProvider.notifier).state = page.hasMore;
       _updateCaches(page.items, currentListId);
     } catch (e, stack) {
+      if (!mounted) return;
       state = AsyncValue.error(e, stack);
     }
   }
