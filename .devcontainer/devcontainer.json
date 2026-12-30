@@ -2,7 +2,7 @@
     "name": "status_card_list dev env",
     "build": {
         "dockerfile": "Dockerfile",
-        "context": ".."
+        "context": "."
     },
     "mounts": [
         {
@@ -16,7 +16,7 @@
             "type": "bind"
         }
     ],
-    "postCreateCommand": "mkdir -p ~/.claude && ln -sf /mounted/dev/claude_settings/settings.json ~/.claude/settings.json && cd /mounted/dev/status_card_list && flutter pub get",
+    "postCreateCommand": "sh .devcontainer/postCreate.sh",
     "customizations": {
         "vscode": {
             "extensions": [
@@ -26,12 +26,9 @@
                 "github.vscode-github-actions"
             ],
             "settings": {
-                "dart.flutterSdkPath": "/opt/flutter"
+                "dart.flutterSdkPath": "/flutter"
             }
         }
     },
-    "remoteEnv": {
-        "ENABLE_LSP_TOOL": "1",
-        "CHROME_EXECUTABLE": "/usr/bin/google-chrome"
-    }
+    "remoteUser": "developer"
 }

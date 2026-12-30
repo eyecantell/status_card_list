@@ -43,3 +43,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+docs/session_index.md
+.claude/settings.local.json
+.claude/worktrees/
+*.code-workspace

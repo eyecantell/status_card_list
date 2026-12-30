@@ -1,0 +1,172 @@
+# docs/cadence.toml — this repo's cadence settings (agent-cadence#TD-096). Consumer-owned: `agent-cadence adopt`
+# creates it once and never overwrites it. People write it; tools only read it and never rewrite it, so a
+# comment saying why a value was chosen is safe here (cadence.md §9.18).
+#
+# Every tool reads a value through `python3 scripts/cadence_config.py get <key>` (Python >= 3.11).
+# The first that has it wins: env CADENCE_<KEY> (CADENCE_REVIEW_MODEL), this file, the machine's
+# ${XDG_CONFIG_HOME:-~/.config}/agent-cadence/cadence.toml, the default. `cadence_config.py`
+# prints every key with its value and source; `--check` names a key nothing reads.
+# To change a value, uncomment its line and edit the value (each is shown at its default).
+
+# The independent reviewers' models (§4.8, agent-cadence#TD-203): one model, or an ordered list in round order
+# ("sonnet, fable"), the cheaper first and never the author's own. A round is one pass through the
+# list; `cadence_config.py get review-model --first` prints round one's reviewer.
+# review-model = "sonnet"
+
+# The fact-checker's model (§4.8): one model, or <adapter>/<model> for a reviewer outside Claude
+# ("gemini/gemini-2.5-flash"). Unset, it is the first review-model.
+# fact-check-model = "sonnet"
+
+# The model the deep sweep's agents run on (/stranded-work deep).
+# sweep-model = "sonnet"
+
+# The agent tools that work this repo, comma-separated ("claude, codex"). The safety nets —
+# the anchor guard, the reaper, the session index, the sweep row — must see each one's
+# sessions; one they cannot (no backend yet, or no state on this machine) is reported as
+# "cannot see", never as nobody here (agent-cadence#TD-100). Without "claude", the memory guard skips the
+# checks that guard Claude Code's auto-memory (agent-cadence#TD-095). Backends today: claude, gemini
+# (agent-cadence#TD-109), codex (agent-cadence#TD-102).
+# agents = "claude"
+
+# Where the PRs live, for every tool that reads them (agent-cadence#TD-103): "auto" reads origin's host —
+# github.com is GitHub, gitlab.com or a host whose first label is "gitlab" is GitLab (agent-cadence#TD-104),
+# any other host is reported "PRs not checked", never read as GitHub. "github" or "gitlab" says
+# a host under another name is that forge. "none" is no PR API (a bare repo over ssh, agent-cadence#TD-105): the
+# review line goes in the squash commit's body, and check_cadence.py --since reads it from git.
+# forge = "auto"
+
+# Where scripts/open_worktree.sh puts worktrees, relative to the clone root (§1, agent-cadence#TD-101). The
+# anchor guard, the hydrate scan and the workspace generator follow it. The default is where
+# `claude --worktree` puts them; worktrees already elsewhere are not moved.
+# worktree-root = ".claude/worktrees"
+
+# The attention report's thresholds (agent-cadence#TD-134; cadence.md §3.3, §3.9, §3.10): each a whole number,
+# read for each board from that board's repo. Days after the last sweep before it is stale:
+# sweep-every = "10"
+# The same for a deep sweep (the transcript scan):
+# deep-sweep-every = "30"
+# Days an open PR may sit before the SessionStart line names it:
+# pr-stale-days = "2"
+# Days overdue before a board item is ledger material:
+# escalate-overdue-days = "14"
+# Open items before a board is too big:
+# board-size-warn = "15"
+
+# What the SessionStart attention line lists (§3.9, agent-cadence#TD-146): "own" is this repo's due items in
+# full and one count line for every other repo on the machine; "machine" is every repo's items.
+# `/attention` shows every repo either way. A launcher's CADENCE_ATTENTION_SCOPE=own (an
+# unattended session) is that line unfetched, with no open-PR line, and with counts in place of
+# the items that wait on the person (§3.9.3).
+# attention-scope = "own"
+
+# The most review rounds a design plan gets before the person is asked (§4.8.6):
+# an in-repo plan, and a wide one (another repo, the payload, a published format, the irreversible).
+# Each a whole number of rounds; a round is one pass through review-model.
+# design-rounds = "4"
+# design-rounds-wide = "6"
+
+# How a design's rounds end (§4.8.12, agent-cadence#TD-281): `review_stats.py --verdict` holds a design (split or
+# narrow it) once N rounds since its last Hold reopened a build-changing finding, or its last N
+# rounds' build-changing counts did not fall. N is a whole number of 2 or more.
+# design-hold-rounds = "3"
+
+# Whether this repo tracks what its reviews missed (§2.13, agent-cadence#TD-204, agent-cadence#TD-432): "on" makes
+# every defect owe an `**Escaped from:**` line (its pull request, the design where that was wrong, or `unknown`),
+# and ledger_next_id.py ask for it each time it hands out ids; turning it on, run the backfill of designs
+# once (§2.13). Off is cheapest.
+# review-outcomes = "off"
+
+# --- this repo's own checks, run on a PR's head before the merge (agent-cadence#TD-117, cadence.md §4.12):
+# read from this file only, never env or the machine's. The merge gate runs
+# `scripts/precheck.py --pr <n>`: this command, from the root of a clean worktree at the PR's
+# head (install what it needs — the worktree is fresh), its verdict recorded as a
+# cadence/precheck commit status the cadence check's ci row requires. Every repo sets it: it is
+# the merge gate, and a PR workflow spends the account's shared Actions minutes (agent-cadence#TD-148) — unset,
+# nothing is required and the ci row warns on an open PR, unless the forge itself requires that status on the
+# base branch: the row is then unknown without it (agent-cadence#TD-426).
+#
+#   precheck = "pdm install && pdm run agent-cadence run lint.py && pdm run test"
+precheck = "bash tools/precheck.sh"
+#
+# lint.py runs the rules of the [lint] table, the last of this file, and fails while that is commented out: leave it
+# out of the command until then (agent-cadence#TD-335). It comes after the install, in the repo's own environment,
+# since the type checker reads the installed packages (agent-cadence#TD-333); with `type-checker = "off"` it may go first,
+# unless the repo has an ESLint config: it runs the ESLint of the install (agent-cadence#TD-334).
+#
+# A narrower command for a PR whose every changed file matches one entry's globs (agent-cadence#TD-155): the
+# globs space-separated, fnmatch on the repo-relative path (`*` crosses `/`); the first entry
+# that covers every file runs instead of `precheck`, and --commit always runs `precheck`. Name
+# only files no test reads — a PR that breaks a test would merge on the narrow check.
+#
+#   [precheck-paths]
+#   "docs/technical_debt*.md docs/user_attention*.md" = "python3 scripts/ledger.py --check"
+#
+# Such a narrower command takes no suite slot (agent-cadence#TD-328, cadence.md §4.12): only a full suite counts toward
+# the machine's suites at once. A repo whose narrower command runs tests too sets this "on", so it waits
+# for a slot as `precheck` does. A top-level key, never inside [precheck-paths], whose keys are all globs.
+# Unset reads as "off".
+#
+#   precheck-paths-suite = "on"
+
+# --- what is far-reaching here (§4.8.7, agent-cadence#TD-281): read from this file only. A design whose builds
+# change a file matching one of these globs (fnmatch on the repo-relative path, `*` crossing `/`,
+# as [precheck-paths]) is far-reaching whatever its designer marked, so its Go reaches the person.
+# A `note` string beside `paths`, the repo's own words on what else is far-reaching, is printed to
+# the design's judge. With no table, only §4.8.7's definition applies.
+#
+#   [far-reaching]
+#   paths = ["docs/briefs/**", "docs/glossary.md"]
+
+# --- whether a ledger id's take names this machine (agent-cadence#TD-124, cadence.md §2.10): read from this file
+# only. scripts/ledger_next_id.py writes each take as a commit on origin's cadence/ledger-ids
+# branch, its body naming the host (never in a cloud session or a container). Set it "off" when the
+# repo is public, or about to be, so machine names stay out of it. Unset reads as "on".
+#
+#   ledger-ids-host = "off"
+# This repo is public.
+ledger-ids-host = "off"
+
+# --- whether the publish gate must run with the machine's names (agent-cadence#TD-189, cadence.md §9.18): read
+# from this file only. A public repo's precheck runs `git ls-files -z | cadence_layer.py
+# --publish-check --accept <list> --files-from -` over its tracked files (one run, never under
+# xargs, agent-cadence#TD-241); the names it flags live in each machine's own cadence.toml
+# (publish-names), so on a machine without them the gate would pass everything. "required" makes
+# it exit 2 there instead. Unset reads as "off".
+#
+#   publish-gate = "required"
+
+# --- whether each push is searched for keys and passwords (agent-cadence#TD-378, cadence.md §7.20): read from
+# the main checkout's file only, so a branch cannot turn its own search off. The pre-push hook searches the
+# commits the remote lacks, with betterleaks, and refuses a push that adds a secret. "off", its one value, stops
+# that and its line; say why beside it. Unset, it searches.
+#
+#   secret-scan = "off"
+
+# --- opt-outs (cadence.md Adoption checklist step 9): what this repo does not adopt, each
+# naming the ADR that decided it. Read by `agent-cadence adopt` (through `cadence_config.py
+# opt-outs`). Nothing uncommented here means the whole cadence is adopted.
+#
+# [not-adopted]
+# "§4" = "docs/decisions/0001-….md"
+#     §4 (branch → PR → squash) is not how this repo works: adopt installs no pre-push shim
+#     (an existing one is removed).
+#
+# [skip-seed]
+# "docs/claude-memory/MEMORY.md" = "docs/decisions/0001-….md"
+#     that SEED file is never created (one that exists is left alone — it is yours).
+
+# --- the recommended lint rules this repo takes (agent-cadence#TD-335, cadence.md §4.12.13): read from this file
+# only. `set` names the rules by the month they were released, and a bump never changes it. `agent-cadence run
+# lint.py` runs them, in `precheck` before the tests; its --help gives each key, and `exempt`, `skip` and [lint.drop] beside
+# these. A repo that wants none writes `set = "none"` and `none-why = "<why>"`. Adopting a repo that already had
+# code left this table commented out: `agent-cadence run lint.py --measure` counts what it would find. `type-checker`
+# runs basedpyright, which the repo installs among its own tools; JavaScript and TypeScript are read through the repo's own
+# ESLint, where git tracks an `eslint.config.*` (agent-cadence#TD-334). The table stays below every key, so that one
+# uncommented above does not land inside it.
+[lint]
+set = "none"
+none-why = "Dart only: flutter analyze, in tools/precheck.sh, is the lint"
+
+[agent-cadence]
+source = "https://github.com/ShiftLead/agent-cadence.git"
+ref = "51d1e5525967c1643883ff0b75a0e7d20786b82d"

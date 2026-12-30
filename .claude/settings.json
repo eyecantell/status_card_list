@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "r=$(git -C \"${CLAUDE_PROJECT_DIR:-.}\" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p'); f=\"${r:-$CLAUDE_PROJECT_DIR}/scripts/cadence_hooks.sh\"; if grep -qsE '^[[:space:]]*\\[agent-cadence\\][[:space:]]*(#.*)?$' \"${r:-$CLAUDE_PROJECT_DIR}/docs/cadence.toml\"; then if command -v agent-cadence >/dev/null 2>&1; then (cd \"${CLAUDE_PROJECT_DIR:-.}\" && agent-cadence hook session-start); rc=$?; [ \"$rc\" -ne 2 ] && exit \"$rc\"; echo 'agent-cadence: the launcher could not run the pin in docs/cadence.toml (it said why above), so the cadence session-start hooks did not run (TD-129)'; else echo 'agent-cadence: this repo pins agent-cadence in docs/cadence.toml but no agent-cadence launcher is on PATH, so the cadence session-start hooks did not run; install it once per machine: clone agent-cadence at its latest tag, then run: install -m 755 launcher/agent_cadence.py ~/.local/bin/agent-cadence'; fi; elif [ -x \"$f\" ]; then \"$f\" --session-start; fi",
+            "timeout": 150
+          }
+        ]
+      }
+    ]
+  }
+}
