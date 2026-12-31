@@ -123,7 +123,7 @@ dataSourceProvider (must be overridden in ProviderScope)
     ├── itemCacheProvider (cross-list item cache, StateProvider)
     ├── itemToListIndexProvider (item→list mapping, StateProvider)
     ├── listCountsProvider (per-list item counts via getStatus(), FutureProvider)
-    └── actionsProvider (moveItem, reorderItems, loadItemDetail)
+    └── actionsProvider (moveItem, undoMove, reorderItems, loadItemDetail)
 ```
 
 ### Key Design Decisions
@@ -154,7 +154,7 @@ lib/
 │   ├── view_mode_provider.dart      # List view or board view
 │   ├── items_provider.dart          # itemsProvider, itemCacheProvider, itemToListIndexProvider, itemMapProvider, listCountsProvider
 │   ├── lists_provider.dart          # listConfigsProvider, currentListIdProvider, currentListConfigProvider
-│   ├── actions_provider.dart        # CardListActions: moveItem, reorderItems, loadItemDetail
+│   ├── actions_provider.dart        # CardListActions: moveItem, undoMove, reorderItems, loadItemDetail
 │   ├── navigation_provider.dart     # navigateToItem (switch list + scroll + highlight + detail load)
 │   ├── context_provider.dart        # dataContextsProvider, currentContextProvider, resetContextState() (multi-tenant)
 │   └── theme_provider.dart          # Light/dark theme toggle, scaffold/card contrast tuning
@@ -164,6 +164,7 @@ lib/
 │   ├── drawer_menu.dart             # Navigation drawer: list selection, context switcher, counts
 │   ├── kanban_board.dart            # The board view: columns, drag between them
 │   ├── kanban_card.dart             # A card on the board
+│   ├── move_messages.dart           # The message after a move, with Undo, for the list and the board
 │   ├── list_settings_dialog.dart    # List config editor (name, icon, color)
 │   └── related_items_section.dart   # Related item links with API fallback for unvisited lists
 ├── status_card.dart                 # Card widget: swipe, expand/collapse, action icons, related items
@@ -196,7 +197,7 @@ Each model's fields and defaults are in its file in `lib/models/`; read it befor
 
 Tests use `InMemoryDataSource` with `SharedPreferences.setMockInitialValues({})`. HttpDataSource tests use `MockClient` from `package:http/testing.dart`.
 
-`test/data_source/`, `test/models/` and `test/providers/` mirror `lib/`, and a test file is named after the `lib/` file it mostly tests. `test/widget_test.dart` drives the whole screen, `test/providers/context_switch_test.dart` and `context_switch_calls_test.dart` switch context while each call is in flight (`test/support/gated_data_source.dart` holds a call open), and `test/status_card_move_failure_test.dart` checks that a move that fails puts the card back.
+`test/data_source/`, `test/models/`, `test/providers/` and `test/widgets/` mirror `lib/`, and a test file is named after the `lib/` file it mostly tests. `test/widget_test.dart` drives the whole screen, `test/providers/context_switch_test.dart` and `context_switch_calls_test.dart` switch context while each call is in flight (`test/support/gated_data_source.dart` holds a call open), and `test/status_card_move_failure_test.dart` checks that a move that fails puts the card back.
 
 ## Common Tasks
 

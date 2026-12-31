@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/item.dart';
 import 'context_provider.dart';
@@ -31,9 +33,38 @@ class CardListActions {
         return {...state, itemId: existing.copyWith(movedAt: DateTime.now())};
       });
       _ref.read(itemsProvider.notifier).removeItem(itemId);
+      _updateColumns(itemId, fromListId, targetListId);
       _ref.invalidate(listCountsProvider);
     }
     return success;
+  }
+
+  /// Brings the board in line with a move, if it is on screen: the move may
+  /// have been made in the list view, or have outlasted a change of view.
+  void _updateColumns(String itemId, String fromListId, String targetListId) {
+    final source = kanbanItemsProvider(fromListId);
+    if (_ref.exists(source)) {
+      final column = _ref.read(source);
+      // At once: the card must not show in both columns.
+      if (column is AsyncData) _ref.read(source.notifier).removeItem(itemId);
+      // A load under way may have been answered before the move.
+      if (column is! AsyncData || column.isLoading) _ref.invalidate(source);
+    }
+    // Asked first, since a debug build creates, and so loads, what it is told
+    // to invalidate.
+    final target = kanbanItemsProvider(targetListId);
+    if (_ref.exists(target)) _ref.invalidate(target);
+  }
+
+  /// Takes back a move of [itemId] from [fromListId] to [targetListId], and
+  /// loads the list view again, so that the item is back in it.
+  Future<bool> undoMove(String itemId, String fromListId, String targetListId) async {
+    final switched = contextSwitchCheck(_ref.read(contextVersion.notifier));
+    final undone = await moveItem(itemId, targetListId, fromListId);
+    if (undone && !switched()) {
+      unawaited(_ref.read(itemsProvider.notifier).refresh());
+    }
+    return undone;
   }
 
   Future<void> reorderItems(String listId, int oldIndex, int newIndex) async {

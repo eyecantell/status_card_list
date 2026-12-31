@@ -239,9 +239,7 @@ class _StatusCardState extends State<StatusCard> with TickerProviderStateMixin {
       // away — a cancelled dialog must leave the card intact in place.
       final targetConfig =
           widget.allConfigs.where((c) => c.uuid == targetListUuid).firstOrNull;
-      if (targetConfig != null &&
-          targetConfig.isHidden &&
-          targetConfig.uuid.endsWith('-deleted')) {
+      if (targetConfig != null && targetConfig.isPermanentDelete) {
         final confirmed = await confirmPermanentDelete(
           context,
           widget.item.title,

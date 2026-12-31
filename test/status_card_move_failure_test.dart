@@ -31,7 +31,10 @@ void main() {
     buttons: {},
   );
 
-  Widget buildCard(Future<bool> Function(Item, String) onStatusChanged) {
+  Widget buildCard(
+    Future<bool> Function(Item, String) onStatusChanged, {
+    ListConfig target = targetList,
+  }) {
     return ProviderScope(
       child: MaterialApp(
         home: Scaffold(
@@ -44,9 +47,9 @@ void main() {
             onReorder: (_, __) {},
             dueDateLabel: 'Deadline',
             listColor: Colors.blue,
-            allConfigs: const [sourceList, targetList],
-            cardIcons: const [
-              CardIconEntry(iconName: 'star', targetListId: 'list-saved'),
+            allConfigs: [sourceList, target],
+            cardIcons: [
+              CardIconEntry(iconName: 'star', targetListId: target.uuid),
             ],
             itemMap: const {},
             itemToListIndex: const {},
@@ -97,5 +100,35 @@ void main() {
     // Collapsed away — in the real app the item is removed from the list and
     // the widget disposed; the State must not resurrect the card itself.
     expect(cardSizeTransition(tester).sizeFactor.value, 0.0);
+  });
+
+  testWidgets('a move into a permanent-delete list asks first', (tester) async {
+    final calls = <String>[];
+    await tester.pumpWidget(buildCard(
+      (item, target) async {
+        calls.add(target);
+        return true;
+      },
+      target: const ListConfig(
+        uuid: 'x-deleted',
+        name: 'Deleted',
+        swipeActions: {},
+        buttons: {},
+        isHidden: true,
+      ),
+    ));
+
+    await tester.tap(find.byType(IconButton).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(calls, isEmpty);
+    expect(cardSizeTransition(tester).sizeFactor.value, 1.0);
+
+    await tester.tap(find.byType(IconButton).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Permanently delete'));
+    await tester.pumpAndSettle();
+    expect(calls, ['x-deleted']);
   });
 }

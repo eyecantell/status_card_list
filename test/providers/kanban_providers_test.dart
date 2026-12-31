@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:status_card_list/providers/actions_provider.dart';
 import 'package:status_card_list/providers/data_source_provider.dart';
 import 'package:status_card_list/providers/items_provider.dart';
 import 'package:status_card_list/providers/kanban_providers.dart';
@@ -74,5 +75,39 @@ void main() {
       await notifier().reorderItem(0, 3);
       expect(ids(), ['1', '2', '3']);
     });
+  });
+
+  test('a move that finishes while its column loads loads the column again',
+      () async {
+    final lists = (await source.loadLists()).map((c) => c.uuid).toList();
+    final gate = source.holdNext('loadItems');
+    container.listen(kanbanItemsProvider(lists[0]), (_, __) {});
+    container.listen(kanbanItemsProvider(lists[1]), (_, __) {});
+    container.listen(itemsProvider, (_, __) {});
+    await settle();
+    final before = source.calls('loadItems');
+    await container.read(actionsProvider).moveItem('1', lists[0], lists[1]);
+    await settle();
+    // The column it left, whose answer may be older than the move, and the
+    // one it went to.
+    expect(source.calls('loadItems'), before + 2);
+    gate.complete();
+    await settle();
+    expect(
+        container
+            .read(kanbanItemsProvider(lists[0]))
+            .requireValue
+            .map((i) => i.id),
+        ['2', '3']);
+  });
+
+  test('a move with no board on screen loads no column', () async {
+    final lists = (await source.loadLists()).map((c) => c.uuid).toList();
+    container.listen(itemsProvider, (_, __) {});
+    await settle();
+    final before = source.calls('loadItems');
+    await container.read(actionsProvider).moveItem('1', lists[0], lists[1]);
+    await settle();
+    expect(source.calls('loadItems'), before);
   });
 }

@@ -14,6 +14,7 @@ import '../providers/kanban_providers.dart';
 import '../providers/view_mode_provider.dart';
 import '../widgets/drawer_menu.dart';
 import '../widgets/kanban_board.dart';
+import '../widgets/move_messages.dart';
 import '../widgets/list_settings_dialog.dart';
 import '../models/card_list_config.dart';
 import '../status_card_list_example.dart';
@@ -153,11 +154,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     // callback runs the move is already confirmed.
     ref.read(expandedItemIdProvider.notifier).state = null;
 
+    final actions = ref.read(actionsProvider);
+    final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
     bool success;
     try {
-      success = await ref
-          .read(actionsProvider)
-          .moveItem(item.id, currentListId, targetListUuid);
+      success = await actions.moveItem(
+        item.id,
+        currentListId,
+        targetListUuid,
+      );
     } catch (_) {
       success = false;
     }
@@ -166,83 +171,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       // Deliberately not gated on `mounted`: the messenger was captured
       // before the await, and the failure must be visible even if the user
       // navigated away mid-move.
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            "Couldn't move ${item.title} — check your connection and try again.",
-          ),
-          backgroundColor: Colors.red[700],
-          duration: const Duration(seconds: 5),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      showMoveFailedMessage(messenger, item.title);
       return false;
     }
 
     if (mounted) {
-      final targetConfig = allConfigs.firstWhere(
-        (c) => c.uuid == targetListUuid,
-        orElse: () => allConfigs.first,
-      );
-      final buttonColor = isDark ? Colors.black87 : Colors.white;
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(
-                  targetConfig.isHidden &&
-                          targetConfig.uuid.endsWith('-deleted')
-                      ? '${item.title} permanently deleted'
-                      : '${item.title} moved to ${targetConfig.name}',
-                ),
-              ),
-              const SizedBox(width: 12),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: buttonColor,
-                  side: BorderSide(color: buttonColor.withAlpha(180)),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 4,
-                  ),
-                ),
-                onPressed: () async {
-                  messenger.hideCurrentSnackBar();
-                  bool undone;
-                  try {
-                    undone = await ref
-                        .read(actionsProvider)
-                        .moveItem(item.id, targetListUuid, currentListId);
-                  } catch (_) {
-                    undone = false;
-                  }
-                  if (undone && mounted) {
-                    ref.read(itemsProvider.notifier).refresh();
-                  } else if (!undone) {
-                    messenger.showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          "Couldn't undo — ${item.title} is still in the new list.",
-                        ),
-                        backgroundColor: Colors.red[700],
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                  }
-                },
-                child: const Text(
-                  'Undo',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          duration: const Duration(seconds: 5),
-          behavior: SnackBarBehavior.floating,
+      showMovedMessage(
+        messenger,
+        isDark: isDark,
+        actions: actions,
+        switched: switched,
+        itemId: item.id,
+        itemTitle: item.title,
+        fromListId: currentListId,
+        targetListId: targetListUuid,
+        targetConfig: allConfigs.firstWhere(
+          (c) => c.uuid == targetListUuid,
+          orElse: () => allConfigs.first,
         ),
       );
     }
