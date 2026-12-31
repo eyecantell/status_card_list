@@ -47,7 +47,13 @@ final listCountsProvider = FutureProvider<Map<String, int>>((ref) async {
 class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   final CardListDataSource _dataSource;
   final Ref _ref;
-  Future<void>? _inFlightLoad;
+
+  /// The last fresh load that was asked for. Each starts when the one before
+  /// it is over, so that an older answer never comes after a newer one.
+  Future<void> _lastLoad = Future.value();
+
+  /// Whether [_lastLoad] has yet to start.
+  bool _loadQueued = false;
 
   /// Bumped on every fresh load (list switch, sort change, search, refresh).
   /// An in-flight loadMore() compares its captured value after the await and
@@ -68,7 +74,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
 
   ItemsNotifier(this._dataSource, this._ref)
     : super(const AsyncValue.loading()) {
-    _inFlightLoad = _doLoad();
+    _lastLoad = _doLoad();
   }
 
   /// Load items for the current list. The actual loading logic.
@@ -229,14 +235,15 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   /// Reload items from data source.
   /// If a load is already in flight, waits for it to finish then starts
   /// a fresh load — this ensures callers always get data for the current
-  /// list context (which may have changed during the previous load).
-  Future<void> refresh() async {
-    if (_inFlightLoad != null) {
-      await _inFlightLoad;
-    }
-    final load = _doLoad();
-    _inFlightLoad = load;
-    await load;
+  /// list context (which may have changed during the previous load). Callers
+  /// that wait for the same load share the one that follows it.
+  Future<void> refresh() {
+    if (_loadQueued) return _lastLoad;
+    _loadQueued = true;
+    return _lastLoad = _lastLoad.then((_) {
+      _loadQueued = false;
+      return _doLoad();
+    });
   }
 
   /// Whether an item with [itemId] is in the currently loaded items.

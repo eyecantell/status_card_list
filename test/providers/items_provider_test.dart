@@ -102,7 +102,8 @@ void main() {
   });
 
   group('concurrent refresh guard', () {
-    test('serialises parallel refresh calls so each gets fresh data', () async {
+    test('parallel refresh calls share one load that starts after both',
+        () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       final inner = InMemoryDataSource(prefs);
@@ -121,15 +122,15 @@ void main() {
       final initialCount = spy.loadItemsCallCount;
 
       // Fire two refreshes without awaiting the first.
-      // Each refresh waits for the prior load, then does its own fresh load,
-      // so both callers are guaranteed up-to-date data (important for
-      // navigateToItem after a list switch).
+      // The load they share is asked for after both calls, so both callers are
+      // guaranteed up-to-date data (important for navigateToItem after a list
+      // switch).
       final f1 = c.read(itemsProvider.notifier).refresh();
       final f2 = c.read(itemsProvider.notifier).refresh();
+      expect(spy.loadItemsCallCount, initialCount);
       await Future.wait([f1, f2]);
 
-      // Both refreshes load fresh data (serialised, not coalesced)
-      expect(spy.loadItemsCallCount, initialCount + 2);
+      expect(spy.loadItemsCallCount, initialCount + 1);
     });
   });
 

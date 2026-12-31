@@ -1,0 +1,196 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:status_card_list/providers/data_source_provider.dart';
+import 'package:status_card_list/providers/items_provider.dart';
+import 'package:status_card_list/providers/lists_provider.dart';
+import 'package:status_card_list/providers/navigation_provider.dart';
+
+import '../support/gated_data_source.dart';
+
+/// Refreshes of the list view that are asked for while it loads.
+void main() {
+  late GatedDataSource source;
+  late ProviderContainer container;
+  late ItemsNotifier items;
+  late String first;
+  late String second;
+
+  Future<void> settle() => Future.delayed(const Duration(milliseconds: 20));
+
+  Iterable<String> shown() =>
+      container.read(itemsProvider).requireValue.map((i) => i.id);
+
+  setUp(() async {
+    source = await GatedDataSource.create();
+    container = ProviderContainer(
+      overrides: [dataSourceProvider.overrideWithValue(source)],
+    );
+    addTearDown(container.dispose);
+    final lists = (await source.loadLists()).map((c) => c.uuid).toList();
+    [first, second] = lists.sublist(0, 2);
+  });
+
+  Future<void> open(String listId) async {
+    container.read(currentListIdProvider.notifier).state = listId;
+    container.listen(itemsProvider, (_, __) {});
+    await settle();
+    items = container.read(itemsProvider.notifier);
+  }
+
+  /// Moves item 1 on the server alone, as another device would.
+  Future<void> moveElsewhere() => source.moveItem(
+      itemId: '1', fromListId: first, targetListId: second);
+
+  test('an older answer never takes the place of a newer one', () async {
+    await open(second);
+    final underWay = source.holdNextAnswer();
+    items.refresh();
+    await settle();
+    final next = source.holdNextAnswer();
+    final last = source.holdNextAnswer();
+    items.refresh();
+    items.refresh();
+    underWay.complete();
+    await settle();
+
+    await moveElsewhere();
+    items.refresh();
+    // The later one first.
+    last.complete();
+    await settle();
+    next.complete();
+    await settle();
+    expect(shown(), contains('1'));
+  });
+
+  test('refreshes that wait on one load share the next', () async {
+    await open(second);
+    final underWay = source.holdNextAnswer();
+    items.refresh();
+    await settle();
+    final loads = source.calls('loadItems');
+    final next = source.holdNextAnswer();
+    final seen = <Iterable<String>>[];
+    items.refresh().then((_) => seen.add(shown()));
+    await moveElsewhere();
+    items.refresh().then((_) => seen.add(shown()));
+
+    underWay.complete();
+    await settle();
+    expect(seen, isEmpty);
+    next.complete();
+    await settle();
+    expect(seen, [contains('1'), contains('1')]);
+    expect(source.calls('loadItems'), loads + 1);
+  });
+
+  test('a refresh asked for once a load has started gets one of its own',
+      () async {
+    await open(second);
+    final started = source.holdNextAnswer();
+    items.refresh();
+    await settle();
+    await moveElsewhere();
+    Iterable<String>? seen;
+    items.refresh().then((_) => seen = shown());
+    started.complete();
+    await settle();
+    expect(seen, contains('1'));
+  });
+
+  test('a refresh from a listener of a load that starts waits for it',
+      () async {
+    await open(second);
+    container.read(itemsLoadingMoreProvider.notifier).state = true;
+    var asked = false;
+    container.listen(itemsLoadingMoreProvider, (_, more) {
+      if (more || asked) return;
+      asked = true;
+      items.refresh();
+    });
+    final loads = source.calls('loadItems');
+    final gate = source.holdNextAnswer();
+    items.refresh();
+    await settle();
+    expect(asked, isTrue);
+    expect(source.calls('loadItems'), loads + 1);
+    gate.complete();
+    await settle();
+    expect(source.calls('loadItems'), loads + 2);
+  });
+
+  test('a refresh during the very first load waits for it', () async {
+    container.read(currentListIdProvider.notifier).state = second;
+    final gate = source.holdNextAnswer();
+    container.listen(itemsProvider, (_, __) {});
+    await settle();
+    final loads = source.calls('loadItems');
+    container.read(itemsProvider.notifier).refresh();
+    await settle();
+    expect(source.calls('loadItems'), loads);
+    gate.complete();
+    await settle();
+    expect(source.calls('loadItems'), loads + 1);
+  });
+
+  test('a load that fails does not stop the next', () async {
+    await open(second);
+    final gate = source.holdNextAnswer();
+    items.refresh();
+    await settle();
+    final next = items.refresh();
+    gate.completeError(StateError('refused'));
+    await next;
+    expect(container.read(itemsProvider).hasError, isFalse);
+    expect(shown(), isNotEmpty);
+  });
+
+  for (final reloading in [true, false]) {
+    testWidgets(
+        'a link to a card ${reloading ? 'while the list reloads ' : ''}'
+        'waits for the list it is in', (tester) async {
+      late WidgetRef ref;
+      container.read(currentListIdProvider.notifier).state = first;
+      container.listen(itemsProvider, (_, __) {});
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: Consumer(builder: (_, widgetRef, __) {
+          ref = widgetRef;
+          return const SizedBox();
+        }),
+      ));
+      await tester.pumpAndSettle();
+      items = container.read(itemsProvider.notifier);
+      final target = (await source.loadItems(listId: second)).items.first.id;
+      expect(shown(), isNot(contains(target)));
+
+      final underWay = source.holdNextAnswer();
+      if (reloading) {
+        items.refresh();
+        await tester.pump();
+        items.refresh();
+      }
+      final ofSecond = source.holdNextAnswer();
+      Iterable<String>? atScroll;
+      container.listen(pendingScrollItemIdProvider, (_, id) {
+        if (id != null) atScroll = shown().toList();
+      });
+      navigateToItem(ref, second, target);
+      items.refresh();
+      await tester.pump();
+      underWay.complete();
+      if (reloading) {
+        await tester.pump();
+        expect(atScroll, isNull);
+      }
+      ofSecond.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      final inSecond =
+          (await source.loadItems(listId: second)).items.map((i) => i.id);
+      expect(atScroll, inSecond);
+      expect(shown(), inSecond);
+    });
+  }
+}
