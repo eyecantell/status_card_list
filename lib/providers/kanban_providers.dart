@@ -33,6 +33,7 @@ class KanbanColumnNotifier
   /// switched. The version covers the moment between a switch and the board
   /// leaving the screen. (Invalidating the columns on a switch would not do:
   /// one still on screen would ask the new context for the old one's list.)
+  /// A column that never leaves the screen is not loaded again (TD-006).
   bool Function() _startWork() {
     final build = _currentBuild;
     final version = ref.read(contextVersion);
