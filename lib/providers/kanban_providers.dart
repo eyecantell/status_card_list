@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/item.dart';
 import '../models/list_config.dart';
+import 'context_provider.dart' show contextVersion;
 import 'data_source_provider.dart';
 import 'items_provider.dart';
 import 'lists_provider.dart';
@@ -23,14 +24,36 @@ final kanbanItemsProvider = AutoDisposeAsyncNotifierProvider.family<
 
 class KanbanColumnNotifier
     extends AutoDisposeFamilyAsyncNotifier<List<Item>, String> {
+  /// The build this notifier is in, or null once that build is disposed. The
+  /// notifier object itself outlives an invalidation.
+  Object? _currentBuild;
+
+  /// Returns a check for work that waits: whether its result is still wanted.
+  /// It is not once this column was disposed or rebuilt, or the context was
+  /// switched. The version covers the moment between a switch and the board
+  /// leaving the screen. (Invalidating the columns on a switch would not do:
+  /// one still on screen would ask the new context for the old one's list.)
+  /// A column that never leaves the screen is not loaded again (TD-006).
+  bool Function() _startWork() {
+    final build = _currentBuild;
+    final version = ref.read(contextVersion);
+    return () =>
+        build != null &&
+        _currentBuild == build &&
+        ref.read(contextVersion) == version;
+  }
+
   @override
   Future<List<Item>> build(String arg) async {
+    _currentBuild = Object();
+    ref.onDispose(() => _currentBuild = null);
     return _load();
   }
 
   Future<List<Item>> _load() async {
     final listId = arg;
     final dataSource = ref.read(dataSourceProvider);
+    final isWanted = _startWork();
 
     // Kanban always uses manual sort order, independent of list view's sort mode.
     // This ensures drag-to-reorder persists even when the list view sort changes.
@@ -39,6 +62,9 @@ class KanbanColumnNotifier
       sortMode: 'manual',
       limit: 200,
     );
+
+    // The old context's items must not return to the cleared shared caches.
+    if (!isWanted()) return page.items;
 
     // Update shared caches
     final indexUpdate = <String, String>{};
@@ -88,6 +114,7 @@ class KanbanColumnNotifier
     // Persist to server
     final listId = arg;
     final dataSource = ref.read(dataSourceProvider);
+    final isWanted = _startWork();
     try {
       await dataSource.updateItemPosition(
         listId: listId,
@@ -98,12 +125,16 @@ class KanbanColumnNotifier
       ref.invalidate(itemsProvider);
     } catch (_) {
       // Revert on failure
+      if (!isWanted()) return;
       state = AsyncValue.data(items);
     }
   }
 
   Future<void> refresh() async {
     state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() => _load());
+    final isWanted = _startWork();
+    final loaded = await AsyncValue.guard(() => _load());
+    if (!isWanted()) return;
+    state = loaded;
   }
 }

@@ -69,6 +69,9 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
 
   /// Load items for the current list. The actual loading logic.
   Future<void> _doLoad() async {
+    // A refresh() that waited for an earlier load can get here after a context
+    // switch disposed this notifier; its replacement loads.
+    if (!mounted) return;
     _loadGeneration++;
     _injectedIds.clear();
     // Clear a possibly-stuck loading-more flag (e.g. a loadMore() orphaned by
