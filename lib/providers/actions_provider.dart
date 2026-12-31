@@ -33,7 +33,7 @@ class CardListActions {
         if (existing == null) return state;
         return {...state, itemId: existing.copyWith(movedAt: DateTime.now())};
       });
-      _updateList(itemId, fromListId, targetListId);
+      _updateList(itemId, targetListId);
       _updateColumns(itemId, fromListId, targetListId);
       _ref.invalidate(listCountsProvider);
     }
@@ -42,13 +42,11 @@ class CardListActions {
 
   /// Brings the list view in line with a move, which may have been made on the
   /// board.
-  void _updateList(String itemId, String fromListId, String targetListId) {
+  void _updateList(String itemId, String targetListId) {
     final items = _ref.read(itemsProvider.notifier);
     items.removeItem(itemId);
-    final shown = _ref.read(currentListIdProvider);
-    // Loaded again where the item went, for its place in the order, and where
-    // a load under way may have been answered before the move.
-    if (shown == targetListId || (shown == fromListId && items.isLoading)) {
+    // Loaded again where the item went, for its place in the order.
+    if (_ref.read(currentListIdProvider) == targetListId) {
       unawaited(items.refresh());
     }
   }

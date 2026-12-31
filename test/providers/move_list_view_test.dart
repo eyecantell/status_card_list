@@ -75,6 +75,7 @@ void main() {
     final gate = source.holdNextAnswer();
     container.read(itemsProvider.notifier).refresh();
     await settle();
+    final loads = source.calls('loadItems');
     final seen = <Iterable<String>>[];
     await actions.moveItem('1', first, second);
     container.listen(itemsProvider,
@@ -85,21 +86,42 @@ void main() {
     expect(seen.expand((ids) => ids), isNot(contains('1')));
     expect(shown(), contains('2'));
     expect(container.read(itemToListIndexProvider)['1'], second);
+    expect(source.calls('loadItems'), loads);
   });
 
-  test('a load that fails after a newer one was asked for shows no error',
-      () async {
+  test('nor does a next page answered before the move', () async {
+    source.pageSize = 2;
+    await open(first);
+    expect(shown(), ['1', '2']);
+    final gate = source.holdNextAnswer();
+    container.read(itemsProvider.notifier).loadMore();
+    await settle();
+    await actions.moveItem('3', first, second);
+    gate.complete();
+    await settle();
+    expect(shown(), ['1', '2']);
+    expect(container.read(itemToListIndexProvider)['3'], second);
+  });
+
+  test('a card that left while the list loads is back after Undo', () async {
     await open(first);
     final gate = source.holdNextAnswer();
     container.read(itemsProvider.notifier).refresh();
     await settle();
-    final states = <AsyncValue<Object?>>[];
-    container.listen(itemsProvider, (_, next) => states.add(next));
     await actions.moveItem('1', first, second);
-    gate.completeError(StateError('late'));
+    await actions.undoMove('1', first, second);
+    gate.complete();
     await settle();
-    expect(states.where((s) => s.hasError), isEmpty);
-    expect(shown(), isNot(contains('1')));
+    expect(shown(), contains('1'));
+    expect(container.read(itemToListIndexProvider)['1'], first);
+  });
+
+  test('a move with nothing showing the list loads it once', () async {
+    container.read(currentListIdProvider.notifier).state = first;
+    final loads = source.calls('loadItems');
+    await actions.moveItem('1', first, second);
+    await settle();
+    expect(source.calls('loadItems'), loads + 1);
   });
 
   test('a move before the list has loaded does not show it as empty',

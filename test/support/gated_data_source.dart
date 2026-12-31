@@ -22,6 +22,9 @@ class GatedDataSource extends InMemoryDataSource {
   final _gates = <String, Completer<void>>{};
   Completer<void>? _answerGate;
 
+  /// When set, how many items a page holds; without it one holds them all.
+  int? pageSize;
+
   /// How many times [method] was called.
   int calls(String method) => _calls[method] ?? 0;
 
@@ -58,7 +61,14 @@ class GatedDataSource extends InMemoryDataSource {
       searchQuery: searchQuery,
     );
     await answerGate?.future;
-    return page;
+    final size = pageSize;
+    if (size == null) return page;
+    return ItemsPage(
+      items: page.items.skip(offset).take(size).toList(),
+      totalCount: page.items.length,
+      hasMore: page.items.length > offset + size,
+      offset: offset,
+    );
   }
 
   @override
