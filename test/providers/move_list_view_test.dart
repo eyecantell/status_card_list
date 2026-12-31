@@ -1,0 +1,118 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:status_card_list/providers/actions_provider.dart';
+import 'package:status_card_list/providers/data_source_provider.dart';
+import 'package:status_card_list/providers/items_provider.dart';
+import 'package:status_card_list/providers/lists_provider.dart';
+
+import '../support/gated_data_source.dart';
+
+/// What the list view holds after a move, which may have been made on the
+/// board, and while a load is on its way.
+void main() {
+  late GatedDataSource source;
+  late ProviderContainer container;
+  late CardListActions actions;
+  late String first;
+  late String second;
+  late String third;
+
+  Future<void> settle() => Future.delayed(const Duration(milliseconds: 20));
+
+  Iterable<String> shown() =>
+      container.read(itemsProvider).requireValue.map((i) => i.id);
+
+  setUp(() async {
+    source = await GatedDataSource.create();
+    container = ProviderContainer(
+      overrides: [dataSourceProvider.overrideWithValue(source)],
+    );
+    addTearDown(container.dispose);
+    final lists = (await source.loadLists()).map((c) => c.uuid).toList();
+    [first, second, third] = lists.sublist(0, 3);
+    actions = container.read(actionsProvider);
+  });
+
+  Future<void> open(String listId) async {
+    container.read(currentListIdProvider.notifier).state = listId;
+    container.listen(itemsProvider, (_, __) {});
+    await settle();
+  }
+
+  test('a move into the list shown loads it again, once', () async {
+    await open(second);
+    final loads = source.calls('loadItems');
+    await actions.moveItem('1', first, second);
+    await settle();
+    expect(shown(), contains('1'));
+    expect(source.calls('loadItems'), loads + 1);
+  });
+
+  test('a move out of the list shown, or past it, loads nothing', () async {
+    await open(first);
+    final loads = source.calls('loadItems');
+    await actions.moveItem('1', first, second);
+    await actions.moveItem('1', second, third);
+    await settle();
+    expect(shown(), isNot(contains('1')));
+    expect(source.calls('loadItems'), loads);
+  });
+
+  test('a move past the list shown leaves its load alone', () async {
+    await open(third);
+    final gate = source.holdNextAnswer();
+    container.read(itemsProvider.notifier).refresh();
+    await settle();
+    final loads = source.calls('loadItems');
+    await actions.moveItem('1', first, second);
+    gate.complete();
+    await settle();
+    expect(source.calls('loadItems'), loads);
+  });
+
+  test('a load answered before a move does not bring the card back', () async {
+    await open(first);
+    final gate = source.holdNextAnswer();
+    container.read(itemsProvider.notifier).refresh();
+    await settle();
+    final seen = <Iterable<String>>[];
+    await actions.moveItem('1', first, second);
+    container.listen(itemsProvider,
+        (_, next) => seen.add(next.requireValue.map((i) => i.id)));
+    gate.complete();
+    await settle();
+    expect(seen, isNotEmpty);
+    expect(seen.expand((ids) => ids), isNot(contains('1')));
+    expect(shown(), contains('2'));
+    expect(container.read(itemToListIndexProvider)['1'], second);
+  });
+
+  test('a load that fails after a newer one was asked for shows no error',
+      () async {
+    await open(first);
+    final gate = source.holdNextAnswer();
+    container.read(itemsProvider.notifier).refresh();
+    await settle();
+    final states = <AsyncValue<Object?>>[];
+    container.listen(itemsProvider, (_, next) => states.add(next));
+    await actions.moveItem('1', first, second);
+    gate.completeError(StateError('late'));
+    await settle();
+    expect(states.where((s) => s.hasError), isEmpty);
+    expect(shown(), isNot(contains('1')));
+  });
+
+  test('a move before the list has loaded does not show it as empty',
+      () async {
+    container.read(currentListIdProvider.notifier).state = first;
+    final gate = source.holdNextAnswer();
+    container.listen(itemsProvider, (_, __) {});
+    await settle();
+    await actions.moveItem('1', first, second);
+    expect(container.read(itemsProvider).isLoading, isTrue);
+    gate.complete();
+    await settle();
+    expect(shown(), contains('2'));
+    expect(shown(), isNot(contains('1')));
+  });
+}

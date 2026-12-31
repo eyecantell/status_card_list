@@ -6,6 +6,7 @@ import 'context_provider.dart';
 import 'data_source_provider.dart';
 import 'items_provider.dart';
 import 'kanban_providers.dart';
+import 'lists_provider.dart';
 
 final actionsProvider = Provider<CardListActions>((ref) {
   return CardListActions(ref);
@@ -32,11 +33,24 @@ class CardListActions {
         if (existing == null) return state;
         return {...state, itemId: existing.copyWith(movedAt: DateTime.now())};
       });
-      _ref.read(itemsProvider.notifier).removeItem(itemId);
+      _updateList(itemId, fromListId, targetListId);
       _updateColumns(itemId, fromListId, targetListId);
       _ref.invalidate(listCountsProvider);
     }
     return success;
+  }
+
+  /// Brings the list view in line with a move, which may have been made on the
+  /// board.
+  void _updateList(String itemId, String fromListId, String targetListId) {
+    final items = _ref.read(itemsProvider.notifier);
+    items.removeItem(itemId);
+    final shown = _ref.read(currentListIdProvider);
+    // Loaded again where the item went, for its place in the order, and where
+    // a load under way may have been answered before the move.
+    if (shown == targetListId || (shown == fromListId && items.isLoading)) {
+      unawaited(items.refresh());
+    }
   }
 
   /// Brings the board in line with a move, if it is on screen: the move may
@@ -56,16 +70,9 @@ class CardListActions {
     if (_ref.exists(target)) _ref.invalidate(target);
   }
 
-  /// Takes back a move of [itemId] from [fromListId] to [targetListId], and
-  /// loads the list view again, so that the item is back in it.
-  Future<bool> undoMove(String itemId, String fromListId, String targetListId) async {
-    final switched = contextSwitchCheck(_ref.read(contextVersion.notifier));
-    final undone = await moveItem(itemId, targetListId, fromListId);
-    if (undone && !switched()) {
-      unawaited(_ref.read(itemsProvider.notifier).refresh());
-    }
-    return undone;
-  }
+  /// Takes back a move of [itemId] from [fromListId] to [targetListId].
+  Future<bool> undoMove(String itemId, String fromListId, String targetListId) =>
+      moveItem(itemId, targetListId, fromListId);
 
   Future<void> reorderItems(String listId, int oldIndex, int newIndex) async {
     final ds = _ref.read(dataSourceProvider);

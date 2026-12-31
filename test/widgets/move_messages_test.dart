@@ -8,6 +8,7 @@ import 'package:status_card_list/providers/context_provider.dart';
 import 'package:status_card_list/providers/data_source_provider.dart';
 import 'package:status_card_list/providers/items_provider.dart';
 import 'package:status_card_list/providers/kanban_providers.dart';
+import 'package:status_card_list/providers/lists_provider.dart';
 import 'package:status_card_list/providers/view_mode_provider.dart';
 import 'package:status_card_list/screens/home_screen.dart';
 import 'package:status_card_list/status_card_list.dart';
@@ -169,6 +170,26 @@ void main() {
       expect(find.textContaining("Couldn't move Task 1"), findsOneWidget);
     });
   }
+
+  testWidgets('a card moved on the board is in the list it went to',
+      (tester) async {
+    container.read(currentListIdProvider.notifier).state = to;
+    await show(tester, 'list');
+    expect(inList(), isNot(contains('1')));
+    await tester.tap(find.byTooltip('Board view'));
+    await tester.pumpAndSettle();
+    move(tester, 'kanban');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('List view'));
+    await tester.pumpAndSettle();
+    expect(inList(), contains('1'));
+    expect(
+        tester
+            .widget<StatusCardList>(find.byType(StatusCardList))
+            .items
+            .map((i) => i.id),
+        contains('1'));
+  });
 
   testWidgets('a move on the board changes both columns', (tester) async {
     await show(tester, 'kanban');

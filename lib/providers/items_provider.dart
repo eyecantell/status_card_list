@@ -48,6 +48,11 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   final CardListDataSource _dataSource;
   final Ref _ref;
   Future<void>? _inFlightLoad;
+  int _loadsUnderWay = 0;
+
+  /// Whether a fresh load is under way. What it returns may be older than a
+  /// change made since it was asked for.
+  bool get isLoading => _loadsUnderWay > 0;
 
   /// Bumped on every fresh load (list switch, sort change, search, refresh).
   /// An in-flight loadMore() compares its captured value after the await and
@@ -72,7 +77,8 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
     // A refresh() that waited for an earlier load can get here after a context
     // switch disposed this notifier; its replacement loads.
     if (!mounted) return;
-    _loadGeneration++;
+    final generation = ++_loadGeneration;
+    _loadsUnderWay++;
     _injectedIds.clear();
     // Clear a possibly-stuck loading-more flag (e.g. a loadMore() orphaned by
     // a company switch disposing the previous notifier mid-flight).
@@ -117,13 +123,18 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       // Disposed mid-load (a context switch invalidates itemsProvider): the
       // replacement notifier has its own load, and writing here would throw.
       if (!mounted) return;
+      // A newer load was asked for: this answer may be older than what the
+      // state and the index have been told since.
+      if (generation != _loadGeneration) return;
       state = AsyncValue.data(page.items);
       _ref.read(itemsTotalCountProvider.notifier).state = page.totalCount;
       _ref.read(itemsHasMoreProvider.notifier).state = page.hasMore;
       _updateCaches(page.items, currentListId);
     } catch (e, stack) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       state = AsyncValue.error(e, stack);
+    } finally {
+      _loadsUnderWay--;
     }
   }
 
@@ -220,6 +231,8 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   /// a fresh load — this ensures callers always get data for the current
   /// list context (which may have changed during the previous load).
   Future<void> refresh() async {
+    // The load under way is out of date from here on, not when its turn is over.
+    _loadGeneration++;
     if (_inFlightLoad != null) {
       await _inFlightLoad;
     }
@@ -244,8 +257,10 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
 
   /// Optimistically remove an item from the current list without re-fetching.
   void removeItem(String itemId) {
-    final current = state.valueOrNull ?? [];
     _injectedIds.remove(itemId);
+    final current = state.valueOrNull;
+    // Nothing loaded yet, or the load failed: not the same as an empty list.
+    if (current == null) return;
     state = AsyncValue.data(
       current.where((item) => item.id != itemId).toList(),
     );
