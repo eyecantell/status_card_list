@@ -196,7 +196,7 @@ Each model's fields and defaults are in its file in `lib/models/`; read it befor
 
 Tests use `InMemoryDataSource` with `SharedPreferences.setMockInitialValues({})`. HttpDataSource tests use `MockClient` from `package:http/testing.dart`.
 
-`test/data_source/`, `test/models/` and `test/providers/` mirror `lib/`, and a test file is named after the `lib/` file it mostly tests. `test/widget_test.dart` drives the whole screen, `test/providers/context_switch_test.dart` switches context while each call is in flight (`test/support/gated_data_source.dart` holds a call open), and `test/status_card_move_failure_test.dart` checks that a move that fails puts the card back.
+`test/data_source/`, `test/models/` and `test/providers/` mirror `lib/`, and a test file is named after the `lib/` file it mostly tests. `test/widget_test.dart` drives the whole screen, `test/providers/context_switch_test.dart` and `context_switch_calls_test.dart` switch context while each call is in flight (`test/support/gated_data_source.dart` holds a call open), and `test/status_card_move_failure_test.dart` checks that a move that fails puts the card back.
 
 ## Common Tasks
 
@@ -207,6 +207,8 @@ Tests use `InMemoryDataSource` with `SharedPreferences.setMockInitialValues({})`
 **Add a new icon for cards/lists**: Add entry to `iconMap` or `iconMapForLists` in `utils/constants.dart`.
 
 ## Key Patterns
+
+**Writing after a wait**: a context switch can come while a call waits on the data source. See `contextSwitchCheck` in `context_provider.dart` before you write what it returns.
 
 **navigateToItem and WidgetRef safety**: `navigateToItem()` captures all provider notifiers/actions BEFORE setting state. Setting `expandedItemIdProvider` causes widget rebuilds that may dispose the calling widget (e.g., `RelatedItemsSection` inside the previously expanded card). A disposed `WidgetRef` silently fails on `ref.read()`, so all references must be captured upfront. This pattern applies whenever async work follows state changes that trigger widget disposal.
 

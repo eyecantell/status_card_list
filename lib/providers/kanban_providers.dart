@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/item.dart';
 import '../models/list_config.dart';
-import 'context_provider.dart' show contextVersion;
+import 'context_provider.dart';
 import 'data_source_provider.dart';
 import 'items_provider.dart';
 import 'lists_provider.dart';
@@ -36,11 +36,8 @@ class KanbanColumnNotifier
   /// A column that never leaves the screen is not loaded again (TD-006).
   bool Function() _startWork() {
     final build = _currentBuild;
-    final version = ref.read(contextVersion);
-    return () =>
-        build != null &&
-        _currentBuild == build &&
-        ref.read(contextVersion) == version;
+    final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
+    return () => build != null && _currentBuild == build && !switched();
   }
 
   @override

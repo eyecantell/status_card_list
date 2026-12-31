@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:status_card_list/data_source/in_memory_data_source.dart';
 import 'package:status_card_list/data_source/items_page.dart';
+import 'package:status_card_list/models/item.dart';
 import 'package:status_card_list/models/list_config.dart';
 
 /// An in-memory data source whose calls can be held open, so that a test can
@@ -101,5 +102,31 @@ class GatedDataSource extends InMemoryDataSource {
       itemId: itemId,
       newPosition: newPosition,
     );
+  }
+
+  @override
+  Future<Item> loadItemDetail(String itemId) async {
+    await _enter('loadItemDetail');
+    return super.loadItemDetail(itemId);
+  }
+
+  @override
+  Future<bool> moveItem({
+    required String itemId,
+    required String fromListId,
+    required String targetListId,
+  }) async {
+    await _enter('moveItem');
+    return super.moveItem(
+      itemId: itemId,
+      fromListId: fromListId,
+      targetListId: targetListId,
+    );
+  }
+
+  @override
+  Future<String?> findListContainingItem(String itemId) async {
+    await _enter('findListContainingItem');
+    return super.findListContainingItem(itemId);
   }
 }

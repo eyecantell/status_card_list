@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/context_provider.dart';
 import '../providers/data_source_provider.dart';
 import '../providers/items_provider.dart';
 import '../providers/lists_provider.dart';
@@ -71,13 +72,14 @@ class _RelatedItemsSectionState extends ConsumerState<RelatedItemsSection> {
 
     try {
       final ds = ref.read(dataSourceProvider);
+      final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
       final listId = await ds.findListContainingItem(itemId);
       if (mounted) {
         setState(() {
           _resolvedListIds[itemId] = listId ?? '';
         });
         // Also update the shared index so other widgets benefit
-        if (listId != null && listId.isNotEmpty) {
+        if (listId != null && listId.isNotEmpty && !switched()) {
           ref.read(itemToListIndexProvider.notifier).update((state) =>
               {...state, itemId: listId});
         }

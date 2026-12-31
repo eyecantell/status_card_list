@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`ItemsNotifier.sortItems()` public method** — sorting logic moved to `SortOption` comparators and `InMemoryDataSource`.
 
 ### Fixed
+- **Context switch while a card's detail, a move, a reorder or a related item is on its way** — what the call returns is no longer written to the new context's item cache, item-to-list index, navigation state or sort mode. Apps need no change beyond moving their pin. An app that writes to the engine's shared state after a wait of its own can use the new `contextSwitchCheck`.
 - **Context switch while the lists or the board load** — `ListConfigsNotifier` no longer writes its state after it has been disposed, which raised an uncaught `Bad state: Tried to use ListConfigsNotifier after dispose was called`. A board column's late load no longer puts the old context's items back in the shared cache. Apps need no change beyond moving their pin.
 - **Context switch while a list loads** — `ItemsNotifier` no longer writes its state after it has been disposed, which raised an uncaught `Bad state: Tried to use ItemsNotifier after dispose was called`. Apps need no change beyond moving their pin.
 - Card flash on move eliminated by optimistic removal
