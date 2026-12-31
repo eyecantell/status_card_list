@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/card_list_config.dart';
 import '../models/list_config.dart';
 import '../providers/actions_provider.dart';
+import '../providers/context_provider.dart';
 import '../providers/items_provider.dart';
 import '../providers/kanban_providers.dart';
 import '../providers/lists_provider.dart';
@@ -99,6 +100,7 @@ class KanbanBoard extends ConsumerWidget {
       if (!context.mounted || !confirmed) return;
     }
 
+    final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
     bool success;
     try {
       success = await ref
@@ -127,6 +129,8 @@ class KanbanBoard extends ConsumerWidget {
       );
       return;
     }
+    // The move stands, but the columns are the new context's by now.
+    if (switched()) return;
     if (success) {
       // Optimistic remove from source column
       ref.read(kanbanItemsProvider(fromListId).notifier).removeItem(itemId);

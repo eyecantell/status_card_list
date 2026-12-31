@@ -78,7 +78,7 @@ Future<void> navigateToItem(WidgetRef ref, String targetListId, String itemId) a
 
     // 4. Clear highlight after 2 seconds (starts after data is loaded)
     Future.delayed(const Duration(seconds: 2), () {
-      if (navigatedNotifier.state == itemId) {
+      if (!switched() && navigatedNotifier.state == itemId) {
         navigatedNotifier.state = null;
       }
     });

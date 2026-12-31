@@ -208,7 +208,7 @@ Tests use `InMemoryDataSource` with `SharedPreferences.setMockInitialValues({})`
 
 ## Key Patterns
 
-**Writing after a wait**: a context switch can come while a call waits on the data source. Before writing what it returns to state both contexts share, ask `contextSwitchCheck` (`context_provider.dart`), or `mounted` in a notifier the switch replaces.
+**Writing after a wait**: a context switch can come while a call waits on the data source. See `contextSwitchCheck` in `context_provider.dart` before you write what it returns.
 
 **navigateToItem and WidgetRef safety**: `navigateToItem()` captures all provider notifiers/actions BEFORE setting state. Setting `expandedItemIdProvider` causes widget rebuilds that may dispose the calling widget (e.g., `RelatedItemsSection` inside the previously expanded card). A disposed `WidgetRef` silently fails on `ref.read()`, so all references must be captured upfront. This pattern applies whenever async work follows state changes that trigger widget disposal.
 

@@ -15,6 +15,7 @@ import 'package:status_card_list/providers/kanban_providers.dart';
 import 'package:status_card_list/providers/lists_provider.dart';
 import 'package:status_card_list/screens/home_screen.dart';
 import 'package:status_card_list/widgets/kanban_board.dart';
+import 'package:status_card_list/widgets/kanban_card.dart';
 
 import '../support/gated_data_source.dart';
 
@@ -236,7 +237,8 @@ void main() {
     for (final sharedIds in [false, true]) {
       final ids = sharedIds ? 'the same list ids' : 'list ids of their own';
 
-      testWidgets('a switch between contexts with $ids', (tester) async {
+      Future<(_TwoContexts, ProviderContainer, WidgetRef)> showBoard(
+          WidgetTester tester) async {
         SharedPreferences.setMockInitialValues({'view_mode': 'kanban'});
         final contexts = _TwoContexts(
           await SharedPreferences.getInstance(),
@@ -257,6 +259,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(KanbanBoard), findsOneWidget);
         expect(find.text('Item of a'), findsWidgets);
+        return (contexts, container, widgetRef);
+      }
+
+      testWidgets('a switch between contexts with $ids', (tester) async {
+        final (contexts, container, widgetRef) = await showBoard(tester);
 
         // A load of the board is in flight when the context is switched, and
         // returns before the next frame.
@@ -279,6 +286,41 @@ void main() {
         // Only the new context's lists were asked for.
         expect(contexts.requests, isNotEmpty);
         expect(contexts.requests, everyElement(isIn(contexts.listIds)));
+      });
+
+      testWidgets('a move that finishes after a switch, with $ids',
+          (tester) async {
+        final (contexts, container, widgetRef) = await showBoard(tester);
+        final [from, to] = contexts.listIds;
+        final gate = contexts.holdNext('moveItem');
+        tester
+            .widget<KanbanCard>(find.byType(KanbanCard).first)
+            .onMove!('item-a', from, to);
+        await contexts.switchContext('b');
+        contexts.requests.clear();
+        resetContextState(widgetRef, defaultListId: contexts.defaultListId);
+
+        // It returns before the board has left the screen.
+        gate.complete();
+        await tester.idle();
+        expect(container.read(kanbanItemsProvider(from)).requireValue,
+            hasLength(1));
+        await tester.pumpAndSettle();
+        expect(contexts.requests, everyElement(isIn(contexts.listIds)));
+        expect(find.text('Undo'), findsNothing);
+      });
+
+      testWidgets('a move with no switch, with $ids', (tester) async {
+        final (contexts, container, _) = await showBoard(tester);
+        final [from, to] = contexts.listIds;
+        tester
+            .widget<KanbanCard>(find.byType(KanbanCard).first)
+            .onMove!('item-a', from, to);
+        await tester.pump();
+        await tester.pump();
+        expect(container.read(kanbanItemsProvider(from)).requireValue, isEmpty);
+        expect(find.text('Undo'), findsOneWidget);
+        await tester.pumpAndSettle(const Duration(seconds: 6));
       });
     }
   });

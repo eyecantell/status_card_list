@@ -108,11 +108,18 @@ void main() {
       );
       expect(source.calls('findListContainingItem'), 1);
       if (switched) switchContext();
+      // The list configs arrive, and the section is drawn as still looking.
+      for (var i = 0; i < 3; i++) {
+        await tester.pump();
+      }
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
       gate.complete();
-      await tester.idle();
+      await tester.pump();
+      await tester.pump();
       expect(container.read(itemToListIndexProvider),
           switched ? isEmpty : {'1': source.defaultListId});
-      await tester.pumpAndSettle();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
     });
 
     testWidgets('a reorder that is saved $when', (tester) async {
@@ -137,6 +144,15 @@ void main() {
       expect(container.read(expandedItemIdProvider), '1');
       await tester.pump(const Duration(seconds: 2));
       expect(container.read(navigatedItemIdProvider), isNull);
+    });
+
+    testWidgets('leaves the highlight of a new context alone', (tester) async {
+      await show(tester, const SizedBox());
+      await navigateToItem(ref, source.defaultListId, '1');
+      switchContext();
+      container.read(navigatedItemIdProvider.notifier).state = '1';
+      await tester.pump(const Duration(seconds: 2));
+      expect(container.read(navigatedItemIdProvider), '1');
     });
 
     testWidgets('that fails with no switch clears what it set', (tester) async {
