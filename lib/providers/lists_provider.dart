@@ -114,6 +114,8 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
   /// Delete a list and remove it from state
   Future<void> deleteConfig(String listId) async {
     await _dataSource.deleteList(listId);
+    // The clean-up below would go to the new context. The old one's lists keep
+    // their references to the deleted list (TD-005).
     if (!mounted) return;
     final configs = state.value ?? [];
     final updated = configs.where((c) => c.uuid != listId).toList();

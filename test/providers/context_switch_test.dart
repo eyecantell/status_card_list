@@ -3,12 +3,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:status_card_list/data_source/items_page.dart';
+import 'package:status_card_list/data_source/multi_context_data_source.dart';
+import 'package:status_card_list/models/item.dart';
 import 'package:status_card_list/models/list_config.dart';
 import 'package:status_card_list/providers/context_provider.dart';
 import 'package:status_card_list/providers/data_source_provider.dart';
 import 'package:status_card_list/providers/items_provider.dart';
 import 'package:status_card_list/providers/kanban_providers.dart';
 import 'package:status_card_list/providers/lists_provider.dart';
+import 'package:status_card_list/screens/home_screen.dart';
+import 'package:status_card_list/widgets/kanban_board.dart';
 
 import '../support/gated_data_source.dart';
 
@@ -210,32 +216,123 @@ void main() {
       expect(container.read(provider), same(after));
     });
 
-    testWidgets('resetContextState drops the load of a column still on screen',
-        (tester) async {
-      late WidgetRef widgetRef;
+    test('a refresh called on a column that is gone caches nothing', () async {
       final provider = kanbanItemsProvider(source.defaultListId);
-      final gate = source.holdNext('loadItems');
-      await tester.pumpWidget(UncontrolledProviderScope(
-        container: container,
-        child: Consumer(builder: (_, ref, __) {
-          widgetRef = ref;
-          ref.watch(provider);
-          return const SizedBox();
-        }),
-      ));
-      expect(source.calls('loadItems'), 1);
+      final column = container.listen(provider, (_, __) {});
+      await settle();
+      final notifier = container.read(provider.notifier);
+      column.close();
+      await settle();
+      container.read(itemCacheProvider.notifier).state = {};
 
-      // The switch, and the old load returning before the next frame.
-      resetContextState(widgetRef, defaultListId: '');
-      gate.complete();
-      await tester.idle();
+      await notifier.refresh();
       expect(container.read(itemCacheProvider), isEmpty);
-      expect(container.read(itemToListIndexProvider), isEmpty);
-
-      // The column, still on screen, loads again for the new context.
-      await tester.pumpAndSettle();
-      expect(source.calls('loadItems'), 2);
-      await tester.pumpWidget(const SizedBox());
     });
   });
+
+  // The real screen, showing the board, in each of the two ways contexts can
+  // name their lists.
+  group('HomeScreen on the board', () {
+    for (final sharedIds in [false, true]) {
+      final ids = sharedIds ? 'the same list ids' : 'list ids of their own';
+
+      testWidgets('a switch between contexts with $ids', (tester) async {
+        SharedPreferences.setMockInitialValues({'view_mode': 'kanban'});
+        final contexts = _TwoContexts(
+          await SharedPreferences.getInstance(),
+          sharedIds: sharedIds,
+        );
+        final container = ProviderContainer(
+          overrides: [dataSourceProvider.overrideWithValue(contexts)],
+        );
+        addTearDown(container.dispose);
+        late WidgetRef widgetRef;
+        await tester.pumpWidget(UncontrolledProviderScope(
+          container: container,
+          child: Consumer(builder: (_, ref, __) {
+            widgetRef = ref;
+            return const MaterialApp(home: HomeScreen());
+          }),
+        ));
+        await tester.pumpAndSettle();
+        expect(find.byType(KanbanBoard), findsOneWidget);
+        expect(find.text('Item of a'), findsWidgets);
+
+        // A load of the board is in flight when the context is switched, and
+        // returns before the next frame.
+        final listId = contexts.defaultListId;
+        final gate = contexts.holdNext('loadItems');
+        final refresh =
+            container.read(kanbanItemsProvider(listId).notifier).refresh();
+        await contexts.switchContext('b');
+        contexts.requests.clear();
+        resetContextState(widgetRef, defaultListId: contexts.defaultListId);
+        gate.complete();
+        await refresh;
+        expect(container.read(itemCacheProvider), isEmpty);
+        expect(container.read(itemToListIndexProvider), isEmpty);
+
+        await tester.pumpAndSettle();
+        expect(find.text('Item of b'), findsWidgets);
+        expect(find.text('Item of a'), findsNothing);
+        expect(container.read(itemCacheProvider).keys, everyElement('item-b'));
+        // Only the new context's lists were asked for.
+        expect(contexts.requests, isNotEmpty);
+        expect(contexts.requests, everyElement(isIn(contexts.listIds)));
+      });
+    }
+  });
+}
+
+/// A source with two contexts, each with two lists of one item, that records
+/// the lists it was asked for.
+class _TwoContexts extends GatedDataSource implements MultiContextDataSource {
+  _TwoContexts(super.prefs, {required this.sharedIds});
+
+  final bool sharedIds;
+  final requests = <String>[];
+  String _context = 'a';
+
+  List<String> get listIds =>
+      [for (final n in [1, 2]) sharedIds ? 'list-$n' : '$_context-list-$n'];
+
+  @override
+  String get defaultListId => listIds.first;
+
+  @override
+  DataContext get currentContext => DataContext(id: _context, name: _context);
+
+  @override
+  Future<List<DataContext>> loadContexts() async => [currentContext];
+
+  @override
+  Future<void> switchContext(String contextId) async => _context = contextId;
+
+  @override
+  Future<List<ListConfig>> loadLists() async => [
+        for (final id in listIds)
+          ListConfig(uuid: id, name: id, swipeActions: {}, buttons: {}),
+      ];
+
+  @override
+  Future<Map<String, dynamic>> getStatus() async => {};
+
+  @override
+  Future<ItemsPage> loadItems({
+    required String listId,
+    String sortMode = 'manual',
+    int limit = 50,
+    int offset = 0,
+    String? searchQuery,
+  }) async {
+    requests.add(listId);
+    final item = Item(
+      id: 'item-$_context',
+      title: 'Item of $_context',
+      subtitle: '',
+      status: 'Open',
+    );
+    await super.loadItems(listId: listId);
+    return ItemsPage(items: [item], totalCount: 1);
+  }
 }

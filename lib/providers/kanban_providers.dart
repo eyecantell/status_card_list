@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/item.dart';
 import '../models/list_config.dart';
+import 'context_provider.dart' show contextVersion;
 import 'data_source_provider.dart';
 import 'items_provider.dart';
 import 'lists_provider.dart';
@@ -24,9 +25,22 @@ final kanbanItemsProvider = AutoDisposeAsyncNotifierProvider.family<
 class KanbanColumnNotifier
     extends AutoDisposeFamilyAsyncNotifier<List<Item>, String> {
   /// The build this notifier is in, or null once that build is disposed. The
-  /// notifier outlives an invalidation, so work that waits compares the value
-  /// it started with to know whether its column is still the same one.
+  /// notifier object itself outlives an invalidation.
   Object? _currentBuild;
+
+  /// Returns a check for work that waits: whether its result is still wanted.
+  /// It is not once this column was disposed or rebuilt, or the context was
+  /// switched. The version covers the moment between a switch and the board
+  /// leaving the screen. (Invalidating the columns on a switch would not do:
+  /// one still on screen would ask the new context for the old one's list.)
+  bool Function() _startWork() {
+    final build = _currentBuild;
+    final version = ref.read(contextVersion);
+    return () =>
+        build != null &&
+        _currentBuild == build &&
+        ref.read(contextVersion) == version;
+  }
 
   @override
   Future<List<Item>> build(String arg) async {
@@ -38,7 +52,7 @@ class KanbanColumnNotifier
   Future<List<Item>> _load() async {
     final listId = arg;
     final dataSource = ref.read(dataSourceProvider);
-    final startedIn = _currentBuild;
+    final isWanted = _startWork();
 
     // Kanban always uses manual sort order, independent of list view's sort mode.
     // This ensures drag-to-reorder persists even when the list view sort changes.
@@ -48,9 +62,8 @@ class KanbanColumnNotifier
       limit: 200,
     );
 
-    // The column is gone or was rebuilt (a context switch): these items must
-    // not return to the shared caches. Riverpod drops the returned value.
-    if (_currentBuild != startedIn) return page.items;
+    // The old context's items must not return to the cleared shared caches.
+    if (!isWanted()) return page.items;
 
     // Update shared caches
     final indexUpdate = <String, String>{};
@@ -100,7 +113,7 @@ class KanbanColumnNotifier
     // Persist to server
     final listId = arg;
     final dataSource = ref.read(dataSourceProvider);
-    final startedIn = _currentBuild;
+    final isWanted = _startWork();
     try {
       await dataSource.updateItemPosition(
         listId: listId,
@@ -110,17 +123,17 @@ class KanbanColumnNotifier
       // Invalidate list view cache so it picks up new positions
       ref.invalidate(itemsProvider);
     } catch (_) {
-      // Revert on failure, unless the column has been rebuilt since
-      if (_currentBuild != startedIn) return;
+      // Revert on failure
+      if (!isWanted()) return;
       state = AsyncValue.data(items);
     }
   }
 
   Future<void> refresh() async {
     state = const AsyncValue.loading();
-    final startedIn = _currentBuild;
+    final isWanted = _startWork();
     final loaded = await AsyncValue.guard(() => _load());
-    if (_currentBuild != startedIn) return;
+    if (!isWanted()) return;
     state = loaded;
   }
 }

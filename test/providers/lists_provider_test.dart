@@ -8,6 +8,8 @@ import 'package:status_card_list/providers/data_source_provider.dart';
 import 'package:status_card_list/providers/items_provider.dart';
 import 'package:status_card_list/providers/lists_provider.dart';
 
+import '../support/gated_data_source.dart';
+
 /// Helper to wait for provider to have data
 Future<T> waitForData<T>(
   ProviderContainer container,
@@ -201,6 +203,55 @@ void main() {
           expect(updatedConfig?.name, 'Updated Review');
         }
       });
+    });
+  });
+
+  group('ListConfigsNotifier with no switch between', () {
+    late GatedDataSource source;
+    late ProviderContainer container;
+
+    setUp(() async {
+      source = await GatedDataSource.create();
+      container = ProviderContainer(
+        overrides: [dataSourceProvider.overrideWithValue(source)],
+      );
+      addTearDown(container.dispose);
+      container.listen(listConfigsProvider, (_, __) {});
+      await waitForData(container, listConfigsProvider);
+    });
+
+    ListConfigsNotifier notifier() =>
+        container.read(listConfigsProvider.notifier);
+
+    test('a load that fails shows its error', () async {
+      source.holdNext('loadLists').completeError(StateError('refused'));
+      await notifier().refresh();
+      expect(container.read(listConfigsProvider).hasError, isTrue);
+    });
+
+    test('an update that fails shows its error', () async {
+      final config = container.read(listConfigsProvider).requireValue.first;
+      source.holdNext('updateList').completeError(StateError('refused'));
+      await notifier().updateConfig(config);
+      expect(container.read(listConfigsProvider).hasError, isTrue);
+    });
+
+    test('a sort mode that fails to save shows its error', () async {
+      source.holdNext('updateListFields').completeError(StateError('refused'));
+      await notifier().setSortMode(source.defaultListId, 'title');
+      expect(container.read(listConfigsProvider).hasError, isTrue);
+    });
+
+    test('sanitizeConfigs drops what points at a deleted list', () async {
+      final first = container.read(listConfigsProvider).requireValue.first;
+      await notifier().sanitizeConfigs({first.uuid});
+      final targets = container.read(listConfigsProvider).requireValue.expand(
+          (c) => [
+                ...c.swipeActions.values,
+                ...c.buttons.values,
+                ...c.cardIcons.map((e) => e.targetListId),
+              ]);
+      expect(targets, everyElement(first.uuid));
     });
   });
 }
