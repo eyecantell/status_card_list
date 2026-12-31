@@ -185,36 +185,18 @@ The engine's `HomeScreen` is the entry point. Consumers don't build their own sc
 
 ## Models
 
-**Item** (Freezed): `id`, `title`, `subtitle`, `html?`, `dueDate?`, `status`, `relatedItemIds`, `extra` (Map<String, dynamic> for consumer-specific metadata), `movedAt?` (DateTime, stamped when item is moved between lists)
+Each model's fields and defaults are in its file in `lib/models/`; read it before adding one. What the files do not say:
 
-**ListConfig** (Freezed): `uuid`, `name`, `swipeActions` (direction→targetListId), `buttons` (iconName→targetListId), `cardIcons` (list of CardIconEntry), `dueDateLabel`, `sortMode` (String, default `'manual'`), `iconName`, `colorValue`
-
-**SortOption**: Plain Dart class (not Freezed — contains `Comparator`). Fields: `id`, `label`, `comparator?`. Factories: `SortOption.byField()`, `SortOption.byExtra()`. Static: `SortOption.manual`, `SortOption.defaults`. Equality by `id`.
-
-**CardListConfig** (`lib/models/card_list_config.dart` has every field; read it before adding one): Optional builder callbacks — `collapsedBuilder`, `expandedBuilder`, `trailingBuilder`, `subtitleBuilder`. Optional `drawerItems` (`List<Widget>?`) for extra navigation drawer entries. Optional `drawerHeader` (`Widget?`) for custom drawer header. Optional `sortOptions` (`List<SortOption>?`) for sort dropdown (null = `SortOption.defaults`). Optional `onContextChanged` (`Future<void> Function(String)?`) callback for app-controlled context switching — when provided, the library delegates all provider mutations to the app instead of handling them internally. When null, engine uses default rendering/behavior.
+- **Item** (Freezed): `extra` holds consumer-specific metadata; `movedAt` is stamped when an item is moved between lists.
+- **ListConfig** (Freezed): `swipeActions` maps a direction to a target list ID, `buttons` an icon name to a target list ID.
+- **SortOption**: plain Dart, not Freezed, because it holds a `Comparator`.
+- **CardListConfig**: plain Dart; every field is optional, and leaving one out keeps the engine's default behaviour.
 
 ## Tests
 
 Tests use `InMemoryDataSource` with `SharedPreferences.setMockInitialValues({})`. HttpDataSource tests use `MockClient` from `package:http/testing.dart`.
 
-```
-test/
-├── data_source/
-│   ├── in_memory_data_source_test.dart  # All DataSource methods, default data, sorting, reorder
-│   └── http_data_source_test.dart       # REST calls with MockClient, error handling, custom headers
-├── models/
-│   ├── item_test.dart                   # Nullable fields, extra, JSON round-trips, formatDueDateRelative
-│   ├── list_config_test.dart            # Icon/color getters, defaults, JSON, copyWith, CardIconListConverter
-│   ├── card_list_config_test.dart       # Builder callbacks, widget tests, sortOptions
-│   └── sort_option_test.dart           # SortOption: manual, byField, byExtra, defaults, equality
-├── providers/
-│   ├── items_provider_test.dart         # Loading, cache, item-to-list index
-│   ├── lists_provider_test.dart         # Config loading, currentListId, setSortMode, updateConfig
-│   ├── actions_provider_test.dart       # moveItem, reorderItems, loadItemDetail
-│   └── context_provider_test.dart       # Non-multi-context returns empty, DataContext model
-├── status_card_move_failure_test.dart   # A move that fails puts the card back
-└── widget_test.dart                     # Full widget test: render items, switch lists via drawer
-```
+`test/data_source/`, `test/models/` and `test/providers/` mirror `lib/`, and a test file is named after the `lib/` file it mostly tests. `test/widget_test.dart` drives the whole screen, and `test/status_card_move_failure_test.dart` checks that a move that fails puts the card back.
 
 ## Common Tasks
 
