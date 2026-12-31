@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:status_card_list/models/list_config.dart';
 import 'package:status_card_list/providers/actions_provider.dart';
 import 'package:status_card_list/providers/context_provider.dart';
@@ -194,6 +195,78 @@ void main() {
     expect(find.textContaining("Couldn't move Task 1"), findsOneWidget);
   });
 
+  testWidgets('a card leaves a column that is loading at once', (tester) async {
+    await show(tester, 'kanban');
+    container.invalidate(kanbanItemsProvider(from));
+    final gate = source.holdNext('loadItems');
+    await tester.pump();
+    final column = container.read(kanbanItemsProvider(from));
+    expect(column.isLoading && column.hasValue, isTrue);
+
+    final loads = source.calls('loadItems');
+    // The column's next load is slow too: the card must not wait for it.
+    final next = source.holdNext('loadItems');
+    move(tester, 'kanban');
+    await tester.pump();
+    expect(container.read(kanbanItemsProvider(from)).isLoading, isTrue);
+    expect(container.read(kanbanItemsProvider(from)).value!.map((i) => i.id),
+        isNot(contains('1')));
+    // Both: the load under way may have been answered before the move.
+    expect(source.calls('loadItems'), loads + 2);
+    gate.complete();
+    next.complete();
+    await tester.pumpAndSettle();
+    expect(inColumn(from), isNot(contains('1')));
+    expect(inColumn(to), contains('1'));
+  });
+
+  testWidgets('a move that outlasts its messenger is not reported',
+      (tester) async {
+    Widget app(bool withScreen) => UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: withScreen
+                ? const ScaffoldMessenger(child: HomeScreen())
+                : const Scaffold(),
+          ),
+        );
+    await tester.pumpWidget(app(true));
+    await tester.pumpAndSettle();
+    await goTo(tester, 'kanban');
+    final gate = source.holdNext('moveItem');
+    move(tester, 'kanban');
+    await tester.pumpWidget(app(false));
+    await tester.pumpAndSettle();
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('a move on the board into a permanent-delete list asks first',
+      (tester) async {
+    source = _WithDeleteList(await SharedPreferences.getInstance());
+    await source.initialize();
+    container = ProviderContainer(
+      overrides: [dataSourceProvider.overrideWithValue(source)],
+    );
+    addTearDown(container.dispose);
+    await show(tester, 'kanban');
+    to = 'x-deleted';
+
+    move(tester, 'kanban');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(source.calls('moveItem'), 0);
+
+    move(tester, 'kanban');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Permanently delete'));
+    await tester.pumpAndSettle();
+    expect(source.calls('moveItem'), 1);
+    expect(find.textContaining('permanently deleted'), findsOneWidget);
+  });
+
   testWidgets('a new message takes the place of the last', (tester) async {
     await show(tester, 'kanban');
     move(tester, 'kanban');
@@ -245,18 +318,20 @@ void main() {
     expect(find.text('Task 1 permanently deleted'), findsOneWidget);
   });
 
-  testWidgets('a move that finishes after a switch offers no Undo',
-      (tester) async {
-    await show(tester, 'list');
-    final gate = source.holdNext('moveItem');
-    move(tester, 'list');
-    resetContextState(ref, defaultListId: from);
-    await tester.pumpAndSettle();
-    gate.complete();
-    await tester.pumpAndSettle();
-    expect(find.textContaining('moved to Saved'), findsOneWidget);
-    expect(find.text('Undo'), findsNothing);
-  });
+  for (final madeIn in ['list', 'kanban']) {
+    testWidgets('a move in $madeIn that finishes after a switch offers no Undo',
+        (tester) async {
+      await show(tester, madeIn);
+      final gate = source.holdNext('moveItem');
+      move(tester, madeIn);
+      resetContextState(ref, defaultListId: from);
+      await tester.pumpAndSettle();
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('moved to Saved'), findsOneWidget);
+      expect(find.text('Undo'), findsNothing);
+    });
+  }
 
   testWidgets('an undo that returns after a switch reloads nothing',
       (tester) async {
@@ -273,4 +348,21 @@ void main() {
     expect(source.calls('loadItems'), loads);
     expect(failure, findsNothing);
   });
+}
+
+/// Has a hidden list that deletes for good what is moved there.
+class _WithDeleteList extends GatedDataSource {
+  _WithDeleteList(super.prefs);
+
+  @override
+  Future<List<ListConfig>> loadLists() async => [
+        ...await super.loadLists(),
+        const ListConfig(
+          uuid: 'x-deleted',
+          name: 'Deleted',
+          swipeActions: {},
+          buttons: {},
+          isHidden: true,
+        ),
+      ];
 }

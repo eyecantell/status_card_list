@@ -23,7 +23,7 @@ void showMovedMessage(
   final buttonColor = isDark ? Colors.black87 : Colors.white;
 
   Future<void> undo() async {
-    messenger.hideCurrentSnackBar();
+    if (messenger.mounted) messenger.hideCurrentSnackBar();
     bool undone;
     try {
       undone =
@@ -33,7 +33,8 @@ void showMovedMessage(
       undone = false;
     }
     if (undone) return;
-    messenger.showSnackBar(
+    _show(
+      messenger,
       SnackBar(
         content: Text("Couldn't undo — $itemTitle is still in the new list."),
         backgroundColor: Colors.red[700],
@@ -42,8 +43,8 @@ void showMovedMessage(
     );
   }
 
-  messenger.hideCurrentSnackBar();
-  messenger.showSnackBar(
+  _show(
+    messenger,
     SnackBar(
       content: Row(
         mainAxisSize: MainAxisSize.min,
@@ -83,8 +84,8 @@ void showMovedMessage(
 
 /// Says that a move was not made.
 void showMoveFailedMessage(ScaffoldMessengerState messenger, String itemTitle) {
-  messenger.hideCurrentSnackBar();
-  messenger.showSnackBar(
+  _show(
+    messenger,
     SnackBar(
       content: Text(
         "Couldn't move $itemTitle — check your connection and try again.",
@@ -94,4 +95,12 @@ void showMoveFailedMessage(ScaffoldMessengerState messenger, String itemTitle) {
       behavior: SnackBarBehavior.floating,
     ),
   );
+}
+
+/// Shows [message] in place of the last one. A move can outlast even the
+/// messenger, where an app gives the screen one of its own.
+void _show(ScaffoldMessengerState messenger, SnackBar message) {
+  if (!messenger.mounted) return;
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(message);
 }
