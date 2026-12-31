@@ -189,14 +189,14 @@ Each model's fields and defaults are in its file in `lib/models/`; read it befor
 
 - **Item** (Freezed): `extra` holds consumer-specific metadata; `movedAt` is stamped when an item is moved between lists.
 - **ListConfig** (Freezed): `swipeActions` maps a direction to a target list ID, `buttons` an icon name to a target list ID.
-- **SortOption**: plain Dart, not Freezed, because it holds a `Comparator`. Two with the same `id` are equal.
+- **SortOption**: plain Dart, not Freezed, because it holds a `Comparator`.
 - **CardListConfig**: plain Dart; every field is optional, and leaving one out keeps the engine's default behaviour.
 
 ## Tests
 
 Tests use `InMemoryDataSource` with `SharedPreferences.setMockInitialValues({})`. HttpDataSource tests use `MockClient` from `package:http/testing.dart`.
 
-`test/data_source/`, `test/models/` and `test/providers/` mirror `lib/`, one `<file>_test.dart` for each file tested. `test/widget_test.dart` drives the whole screen, and `test/status_card_move_failure_test.dart` checks that a move that fails puts the card back.
+`test/data_source/`, `test/models/` and `test/providers/` mirror `lib/`, and a test file is named after the `lib/` file it mostly tests. `test/widget_test.dart` drives the whole screen, and `test/status_card_move_failure_test.dart` checks that a move that fails puts the card back.
 
 ## Common Tasks
 
