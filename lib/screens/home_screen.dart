@@ -251,10 +251,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   void _handleReorder(int oldIndex, int newIndex) async {
     final currentListId = ref.read(currentListIdProvider);
+    final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
 
     await ref
         .read(actionsProvider)
         .reorderItems(currentListId, oldIndex, newIndex);
+    // The new context may have a list with the same id
+    if (switched()) return;
 
     // Set sort mode to manual
     await ref

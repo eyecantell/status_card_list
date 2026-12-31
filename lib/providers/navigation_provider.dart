@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'actions_provider.dart';
+import 'context_provider.dart';
 import 'items_provider.dart';
 import 'lists_provider.dart';
 
@@ -17,12 +18,13 @@ final detailLoadFailedProvider = StateProvider<Set<String>>((ref) => {});
 /// failed flag is cleared up front so the spinner shows during the retry.
 Future<bool> loadItemDetailTracked(WidgetRef ref, String itemId) async {
   final failed = ref.read(detailLoadFailedProvider.notifier);
+  final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
   failed.update((s) => s.contains(itemId) ? ({...s}..remove(itemId)) : s);
   try {
     await ref.read(actionsProvider).loadItemDetail(itemId);
     return true;
   } catch (_) {
-    failed.update((s) => {...s, itemId});
+    if (!switched()) failed.update((s) => {...s, itemId});
     return false;
   }
 }
@@ -49,6 +51,9 @@ Future<void> navigateToItem(WidgetRef ref, String targetListId, String itemId) a
   final scrollNotifier = ref.read(pendingScrollItemIdProvider.notifier);
   final items = ref.read(itemsProvider.notifier);
   final actions = ref.read(actionsProvider);
+  // A context switch clears the navigation state: from then on it is the new
+  // context's, and there is nothing here to finish or to undo.
+  final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
 
   // 1. Set UI intent state first
   listIdNotifier.state = targetListId;
@@ -58,7 +63,9 @@ Future<void> navigateToItem(WidgetRef ref, String targetListId, String itemId) a
   try {
     // 2. Await data loads so items and detail are ready before scroll/highlight
     await items.refresh();
+    if (switched()) return;
     final detail = await actions.loadItemDetail(itemId);
+    if (switched()) return;
 
     // 2b. If the target item isn't on the loaded page (pagination), inject it
     // so it appears in the list and can be scrolled to / expanded.
@@ -76,6 +83,7 @@ Future<void> navigateToItem(WidgetRef ref, String targetListId, String itemId) a
       }
     });
   } catch (_) {
+    if (switched()) return;
     // On failure, clear navigation state so the user isn't stuck
     expandedNotifier.state = null;
     navigatedNotifier.state = null;

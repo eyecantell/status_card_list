@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/item.dart';
+import 'context_provider.dart';
 import 'data_source_provider.dart';
 import 'items_provider.dart';
 import 'kanban_providers.dart';
@@ -14,12 +15,13 @@ class CardListActions {
 
   Future<bool> moveItem(String itemId, String fromListId, String targetListId) async {
     final ds = _ref.read(dataSourceProvider);
+    final switched = contextSwitchCheck(_ref.read(contextVersion.notifier));
     final success = await ds.moveItem(
       itemId: itemId,
       fromListId: fromListId,
       targetListId: targetListId,
     );
-    if (success) {
+    if (success && !switched()) {
       _ref.read(itemToListIndexProvider.notifier).update((state) =>
         {...state, itemId: targetListId});
       // Stamp movedAt optimistically in the cache
@@ -71,7 +73,9 @@ class CardListActions {
     if (cached != null && cached.html != null) return cached;
 
     final ds = _ref.read(dataSourceProvider);
+    final switched = contextSwitchCheck(_ref.read(contextVersion.notifier));
     final detail = await ds.loadItemDetail(itemId);
+    if (switched()) return detail;
     _ref.read(itemCacheProvider.notifier).update((state) {
       final updated = Map<String, Item>.from(state);
       updated[itemId] = detail;

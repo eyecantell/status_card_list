@@ -13,6 +13,15 @@ final dataContextsProvider = FutureProvider<List<DataContext>>((ref) async {
 /// Incremented on each context switch to force [currentContextProvider] to rebuild.
 final contextVersion = StateProvider<int>((ref) => 0);
 
+/// For a call that waits on the data source: returns a check for whether the
+/// context has been switched since. After a switch, its result belongs to the
+/// old context and must not be written to the state the two share. Pass
+/// `ref.read(contextVersion.notifier)`; the check needs no [Ref] afterwards.
+bool Function() contextSwitchCheck(StateController<int> version) {
+  final startedIn = version.state;
+  return () => version.state != startedIn;
+}
+
 final currentContextProvider = Provider<DataContext?>((ref) {
   ref.watch(contextVersion); // force rebuild on every context switch
   final ds = ref.read(dataSourceProvider);
