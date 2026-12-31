@@ -50,9 +50,7 @@ void showMovedMessage(
         children: [
           Flexible(
             child: Text(
-              targetConfig != null &&
-                      targetConfig.isHidden &&
-                      targetConfig.uuid.endsWith('-deleted')
+              targetConfig != null && targetConfig.isPermanentDelete
                   ? '$itemTitle permanently deleted'
                   : '$itemTitle moved to ${targetConfig?.name ?? ""}',
             ),

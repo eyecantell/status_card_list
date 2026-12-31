@@ -123,7 +123,7 @@ dataSourceProvider (must be overridden in ProviderScope)
     ├── itemCacheProvider (cross-list item cache, StateProvider)
     ├── itemToListIndexProvider (item→list mapping, StateProvider)
     ├── listCountsProvider (per-list item counts via getStatus(), FutureProvider)
-    └── actionsProvider (moveItem, reorderItems, loadItemDetail)
+    └── actionsProvider (moveItem, undoMove, reorderItems, loadItemDetail)
 ```
 
 ### Key Design Decisions

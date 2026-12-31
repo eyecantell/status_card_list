@@ -31,6 +31,10 @@ class ListConfig with _$ListConfig {
   /// Get the IconData for this list's icon
   IconData get icon => iconMapForLists[iconName] ?? Icons.list;
 
+  /// Whether moving an item here deletes it for good. The person is asked
+  /// first, and told so afterwards.
+  bool get isPermanentDelete => isHidden && uuid.endsWith('-deleted');
+
   /// Get the Color for this list
   Color get color => Color(colorValue);
 }

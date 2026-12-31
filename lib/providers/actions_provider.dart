@@ -33,21 +33,39 @@ class CardListActions {
         return {...state, itemId: existing.copyWith(movedAt: DateTime.now())};
       });
       _ref.read(itemsProvider.notifier).removeItem(itemId);
+      _updateColumns(itemId, fromListId, targetListId);
       _ref.invalidate(listCountsProvider);
     }
     return success;
   }
 
+  /// Brings the board in line with a move, if it is on screen: the move may
+  /// have been made in the list view, or have outlasted a change of view.
+  void _updateColumns(String itemId, String fromListId, String targetListId) {
+    final source = kanbanItemsProvider(fromListId);
+    if (_ref.exists(source)) {
+      final column = _ref.read(source);
+      if (column is AsyncData && !column.isLoading) {
+        // At once, with no reload: the card must not show in both columns.
+        _ref.read(source.notifier).removeItem(itemId);
+      } else {
+        // A load is under way that may have been answered before the move.
+        _ref.invalidate(source);
+      }
+    }
+    // Asked first, since a debug build creates, and so loads, what it is told
+    // to invalidate.
+    final target = kanbanItemsProvider(targetListId);
+    if (_ref.exists(target)) _ref.invalidate(target);
+  }
+
   /// Takes back a move of [itemId] from [fromListId] to [targetListId], and
-  /// loads again what either view shows: the person may have gone from one to
-  /// the other since.
+  /// loads the list view again, so that the item is back in it.
   Future<bool> undoMove(String itemId, String fromListId, String targetListId) async {
     final switched = contextSwitchCheck(_ref.read(contextVersion.notifier));
     final undone = await moveItem(itemId, targetListId, fromListId);
     if (undone && !switched()) {
       unawaited(_ref.read(itemsProvider.notifier).refresh());
-      _ref.invalidate(kanbanItemsProvider(fromListId));
-      _ref.invalidate(kanbanItemsProvider(targetListId));
     }
     return undone;
   }

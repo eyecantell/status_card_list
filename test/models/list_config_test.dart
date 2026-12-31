@@ -229,4 +229,16 @@ void main() {
     });
   });
 
+  test('isPermanentDelete needs a hidden list whose id ends in -deleted', () {
+    bool of(String uuid, bool isHidden) => ListConfig(
+          uuid: uuid,
+          name: '',
+          swipeActions: const {},
+          buttons: const {},
+          isHidden: isHidden,
+        ).isPermanentDelete;
+    expect(of('x-deleted', true), isTrue);
+    expect(of('x-deleted', false), isFalse);
+    expect(of('x', true), isFalse);
+  });
 }

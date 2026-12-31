@@ -96,7 +96,7 @@ class KanbanBoard extends ConsumerWidget {
         allConfigsList
             .where((c) => c.uuid == targetListId && c.isHidden)
             .firstOrNull;
-    if (preTarget != null && preTarget.uuid.endsWith('-deleted')) {
+    if (preTarget != null && preTarget.isPermanentDelete) {
       final confirmed = await confirmPermanentDelete(context, itemTitle);
       if (!context.mounted || !confirmed) return;
     }
@@ -110,21 +110,14 @@ class KanbanBoard extends ConsumerWidget {
       success = false;
     }
 
-    // The widget can be disposed mid-await (view-mode toggle, company
-    // switch) — ref is unusable after that.
-    if (!context.mounted) return;
+    // From here on only what was captured above is used: the board may have
+    // left the screen, and the person must be told all the same.
     if (!success) {
-      // The dragged card snaps back to its source column on rebuild — just
-      // tell the user why nothing moved.
+      // The card is still in its source column — just tell the user why
+      // nothing moved.
       showMoveFailedMessage(messenger, itemTitle);
       return;
     }
-    // The move stands, but the columns are the new context's by now.
-    if (switched()) return;
-    // Optimistic remove from source column
-    ref.read(kanbanItemsProvider(fromListId).notifier).removeItem(itemId);
-    // Refetch target column
-    ref.invalidate(kanbanItemsProvider(targetListId));
 
     showMovedMessage(
       messenger,

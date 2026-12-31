@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:status_card_list/models/list_config.dart';
+import 'package:status_card_list/providers/actions_provider.dart';
 import 'package:status_card_list/providers/context_provider.dart';
 import 'package:status_card_list/providers/data_source_provider.dart';
 import 'package:status_card_list/providers/items_provider.dart';
@@ -10,6 +12,7 @@ import 'package:status_card_list/screens/home_screen.dart';
 import 'package:status_card_list/status_card_list.dart';
 import 'package:status_card_list/widgets/kanban_board.dart';
 import 'package:status_card_list/widgets/kanban_card.dart';
+import 'package:status_card_list/widgets/move_messages.dart';
 
 import '../support/gated_data_source.dart';
 
@@ -51,17 +54,21 @@ void main() {
     await goTo(tester, view);
   }
 
-  /// Moves item 1 out of the first list, the way each view does.
-  void move(WidgetTester tester, String view) {
+  /// Moves an item out of the first list, the way each view does.
+  void move(WidgetTester tester, String view, [String itemId = '1']) {
     if (view == 'kanban') {
       final card = tester
           .widgetList<KanbanCard>(find.byType(KanbanCard))
-          .firstWhere((c) => c.item.id == '1');
-      card.onMove!('1', from, to);
+          .firstWhere((c) => c.item.id == itemId);
+      card.onMove!(itemId, from, to);
     } else {
       final list = tester.widget<StatusCardList>(find.byType(StatusCardList));
       list.onStatusChanged(
-          container.read(itemsProvider).requireValue.first, to);
+          container
+              .read(itemsProvider)
+              .requireValue
+              .firstWhere((i) => i.id == itemId),
+          to);
     }
   }
 
@@ -131,6 +138,112 @@ void main() {
       expect(failure, findsOneWidget);
     });
   }
+
+  for (final (madeIn, shownIn) in [('list', 'kanban'), ('kanban', 'list')]) {
+    testWidgets('a move made in $madeIn that finishes in $shownIn shows there',
+        (tester) async {
+      await show(tester, madeIn);
+      final gate = source.holdNext('moveItem');
+      move(tester, madeIn);
+      await goTo(tester, shownIn);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Task 1 moved to Saved'), findsOneWidget);
+      expect(find.text('Undo'), findsOneWidget);
+      expect(inList(), isNot(contains('1')));
+      if (shownIn == 'kanban') {
+        expect(inColumn(from), isNot(contains('1')));
+        expect(inColumn(to), contains('1'));
+      }
+    });
+
+    testWidgets('a move made in $madeIn that is refused in $shownIn says so',
+        (tester) async {
+      await show(tester, madeIn);
+      final gate = source.holdNext('moveItem');
+      move(tester, madeIn);
+      await goTo(tester, shownIn);
+      gate.completeError(StateError('refused'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining("Couldn't move Task 1"), findsOneWidget);
+    });
+  }
+
+  testWidgets('a move on the board changes both columns', (tester) async {
+    await show(tester, 'kanban');
+    final loads = source.calls('loadItems');
+    move(tester, 'kanban');
+    await tester.pumpAndSettle();
+    expect(inColumn(from), isNot(contains('1')));
+    expect(inColumn(to), contains('1'));
+    // Only the column it went to: the other drops the card at once.
+    expect(source.calls('loadItems'), loads + 1);
+  });
+
+  testWidgets('a move refused after its screen is gone still says so',
+      (tester) async {
+    await show(tester, 'list');
+    final gate = source.holdNext('moveItem');
+    move(tester, 'list');
+    tester.state<NavigatorState>(find.byType(Navigator)).pushReplacement(
+        MaterialPageRoute<void>(builder: (_) => const Scaffold()));
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeScreen), findsNothing);
+    gate.completeError(StateError('refused'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("Couldn't move Task 1"), findsOneWidget);
+  });
+
+  testWidgets('a new message takes the place of the last', (tester) async {
+    await show(tester, 'kanban');
+    move(tester, 'kanban');
+    await tester.pumpAndSettle();
+    move(tester, 'kanban', '2');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Task 1 moved'), findsNothing);
+    expect(find.textContaining('Task 2 moved'), findsOneWidget);
+
+    final gate = source.holdNext('moveItem');
+    move(tester, 'kanban', '3');
+    gate.completeError(StateError('refused'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Task 2 moved'), findsNothing);
+    expect(find.textContaining("Couldn't move"), findsOneWidget);
+  });
+
+  testWidgets('the message goes after five seconds', (tester) async {
+    await show(tester, 'list');
+    move(tester, 'list');
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('Undo'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('Undo'), findsNothing);
+  });
+
+  testWidgets('a move into a permanent-delete list says so', (tester) async {
+    await show(tester, 'list');
+    showMovedMessage(
+      tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)),
+      isDark: false,
+      actions: container.read(actionsProvider),
+      switched: () => false,
+      itemId: '1',
+      itemTitle: 'Task 1',
+      fromListId: from,
+      targetListId: 'x-deleted',
+      targetConfig: const ListConfig(
+        uuid: 'x-deleted',
+        name: 'Deleted',
+        swipeActions: {},
+        buttons: {},
+        isHidden: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Task 1 permanently deleted'), findsOneWidget);
+  });
 
   testWidgets('a move that finishes after a switch offers no Undo',
       (tester) async {
