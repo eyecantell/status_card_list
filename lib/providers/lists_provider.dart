@@ -66,7 +66,11 @@ final itemsForCurrentListProvider = Provider<List<Item>>((ref) {
   );
 });
 
-/// StateNotifier for managing list configurations
+/// StateNotifier for managing list configurations.
+///
+/// A context switch replaces this notifier, perhaps while a call is in flight.
+/// Writing state after that throws, so each method checks [mounted] after its
+/// await. A write the data source has accepted still stands.
 class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
   final CardListDataSource _dataSource;
 
@@ -76,12 +80,9 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
 
   Future<void> _load() async {
     state = const AsyncValue.loading();
-    try {
-      final configs = await _dataSource.loadLists();
-      state = AsyncValue.data(configs);
-    } catch (e, stack) {
-      state = AsyncValue.error(e, stack);
-    }
+    final loaded = await AsyncValue.guard(_dataSource.loadLists);
+    if (!mounted) return;
+    state = loaded;
   }
 
   /// Reload configs from data source
@@ -92,20 +93,19 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
     final configs = state.value ?? [];
     final index = configs.indexWhere((c) => c.uuid == config.uuid);
     if (index >= 0) {
-      try {
+      final saved = await AsyncValue.guard(() async {
         await _dataSource.updateList(config.uuid, config);
-        final updated = [...configs];
-        updated[index] = config;
-        state = AsyncValue.data(updated);
-      } catch (e, stack) {
-        state = AsyncValue.error(e, stack);
-      }
+        return [...configs]..[index] = config;
+      });
+      if (!mounted) return;
+      state = saved;
     }
   }
 
   /// Create a new list and add it to state
   Future<ListConfig> createConfig({required String name}) async {
     final config = await _dataSource.createList(name: name);
+    if (!mounted) return config;
     final configs = state.value ?? [];
     state = AsyncValue.data([...configs, config]);
     return config;
@@ -114,6 +114,7 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
   /// Delete a list and remove it from state
   Future<void> deleteConfig(String listId) async {
     await _dataSource.deleteList(listId);
+    if (!mounted) return;
     final configs = state.value ?? [];
     final updated = configs.where((c) => c.uuid != listId).toList();
     state = AsyncValue.data(updated);
@@ -130,14 +131,12 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
     final index = configs.indexWhere((c) => c.uuid == listId);
     if (index >= 0) {
       final updated = configs[index].copyWith(sortMode: mode);
-      try {
+      final saved = await AsyncValue.guard(() async {
         await _dataSource.updateListFields(listId, updated, {'sort_mode'});
-        final newConfigs = [...configs];
-        newConfigs[index] = updated;
-        state = AsyncValue.data(newConfigs);
-      } catch (e, stack) {
-        state = AsyncValue.error(e, stack);
-      }
+        return [...configs]..[index] = updated;
+      });
+      if (!mounted) return;
+      state = saved;
     }
   }
 
@@ -176,6 +175,8 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
     if (needsUpdate) {
       for (final config in updated) {
         await _dataSource.updateList(config.uuid, config);
+        // The data source now serves another context: send it no more of these.
+        if (!mounted) return;
       }
       state = AsyncValue.data(updated);
     }

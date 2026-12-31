@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data_source/multi_context_data_source.dart';
 import 'data_source_provider.dart';
 import 'items_provider.dart';
+import 'kanban_providers.dart';
 import 'lists_provider.dart';
 import 'navigation_provider.dart';
 
@@ -42,6 +43,7 @@ void resetContextState(WidgetRef ref, {required String defaultListId}) {
   // 5. Invalidate async providers to refetch for new context
   ref.invalidate(listConfigsProvider);
   ref.invalidate(itemsProvider);
+  ref.invalidate(kanbanItemsProvider);
   ref.invalidate(listCountsProvider);
   ref.invalidate(dataContextsProvider);
 }

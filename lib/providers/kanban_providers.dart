@@ -23,14 +23,22 @@ final kanbanItemsProvider = AutoDisposeAsyncNotifierProvider.family<
 
 class KanbanColumnNotifier
     extends AutoDisposeFamilyAsyncNotifier<List<Item>, String> {
+  /// The build this notifier is in, or null once that build is disposed. The
+  /// notifier outlives an invalidation, so work that waits compares the value
+  /// it started with to know whether its column is still the same one.
+  Object? _currentBuild;
+
   @override
   Future<List<Item>> build(String arg) async {
+    _currentBuild = Object();
+    ref.onDispose(() => _currentBuild = null);
     return _load();
   }
 
   Future<List<Item>> _load() async {
     final listId = arg;
     final dataSource = ref.read(dataSourceProvider);
+    final startedIn = _currentBuild;
 
     // Kanban always uses manual sort order, independent of list view's sort mode.
     // This ensures drag-to-reorder persists even when the list view sort changes.
@@ -39,6 +47,10 @@ class KanbanColumnNotifier
       sortMode: 'manual',
       limit: 200,
     );
+
+    // The column is gone or was rebuilt (a context switch): these items must
+    // not return to the shared caches. Riverpod drops the returned value.
+    if (_currentBuild != startedIn) return page.items;
 
     // Update shared caches
     final indexUpdate = <String, String>{};
@@ -88,6 +100,7 @@ class KanbanColumnNotifier
     // Persist to server
     final listId = arg;
     final dataSource = ref.read(dataSourceProvider);
+    final startedIn = _currentBuild;
     try {
       await dataSource.updateItemPosition(
         listId: listId,
@@ -97,13 +110,17 @@ class KanbanColumnNotifier
       // Invalidate list view cache so it picks up new positions
       ref.invalidate(itemsProvider);
     } catch (_) {
-      // Revert on failure
+      // Revert on failure, unless the column has been rebuilt since
+      if (_currentBuild != startedIn) return;
       state = AsyncValue.data(items);
     }
   }
 
   Future<void> refresh() async {
     state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() => _load());
+    final startedIn = _currentBuild;
+    final loaded = await AsyncValue.guard(() => _load());
+    if (_currentBuild != startedIn) return;
+    state = loaded;
   }
 }

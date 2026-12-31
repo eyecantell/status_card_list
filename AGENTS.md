@@ -196,7 +196,7 @@ Each model's fields and defaults are in its file in `lib/models/`; read it befor
 
 Tests use `InMemoryDataSource` with `SharedPreferences.setMockInitialValues({})`. HttpDataSource tests use `MockClient` from `package:http/testing.dart`.
 
-`test/data_source/`, `test/models/` and `test/providers/` mirror `lib/`, and a test file is named after the `lib/` file it mostly tests. `test/widget_test.dart` drives the whole screen, and `test/status_card_move_failure_test.dart` checks that a move that fails puts the card back.
+`test/data_source/`, `test/models/` and `test/providers/` mirror `lib/`, and a test file is named after the `lib/` file it mostly tests. `test/widget_test.dart` drives the whole screen, `test/providers/context_switch_test.dart` switches context while each call is in flight (`test/support/gated_data_source.dart` holds a call open), and `test/status_card_move_failure_test.dart` checks that a move that fails puts the card back.
 
 ## Common Tasks
 
