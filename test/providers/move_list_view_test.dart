@@ -116,6 +116,19 @@ void main() {
     expect(container.read(itemToListIndexProvider)['1'], first);
   });
 
+  test('a card put back while the list loads stays', () async {
+    await open(first);
+    final items = container.read(itemsProvider.notifier);
+    final gate = source.holdNextAnswer();
+    items.refresh();
+    await settle();
+    items.removeItem('1');
+    items.injectItem(container.read(itemCacheProvider)['1']!);
+    gate.complete();
+    await settle();
+    expect(shown(), contains('1'));
+  });
+
   test('a move with nothing showing the list loads it once', () async {
     container.read(currentListIdProvider.notifier).state = first;
     final loads = source.calls('loadItems');
