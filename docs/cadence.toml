@@ -169,4 +169,4 @@ none-why = "Dart only: flutter analyze, in tools/precheck.sh, is the lint"
 
 [agent-cadence]
 source = "https://github.com/ShiftLead/agent-cadence.git"
-ref = "653bb79eb51dfa5364f5bd108736bb50392d0dc8"
+ref = "0d4518dca6b6dfdb75e7611825fbf0007a12ced9"
