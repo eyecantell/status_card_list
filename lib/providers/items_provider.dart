@@ -62,6 +62,10 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   /// range) or is removed from the list.
   final Set<String> _injectedIds = {};
 
+  /// Items removed since the last fresh load was started. A page asked for
+  /// before an item moved away may still hold it, and must not bring it back.
+  final Set<String> _removedIds = {};
+
   ItemsNotifier(this._dataSource, this._ref)
     : super(const AsyncValue.loading()) {
     _inFlightLoad = _doLoad();
@@ -74,6 +78,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
     if (!mounted) return;
     _loadGeneration++;
     _injectedIds.clear();
+    _removedIds.clear();
     // Clear a possibly-stuck loading-more flag (e.g. a loadMore() orphaned by
     // a company switch disposing the previous notifier mid-flight).
     _ref.read(itemsLoadingMoreProvider.notifier).state = false;
@@ -117,15 +122,19 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       // Disposed mid-load (a context switch invalidates itemsProvider): the
       // replacement notifier has its own load, and writing here would throw.
       if (!mounted) return;
-      state = AsyncValue.data(page.items);
+      final items = _withoutRemoved(page.items);
+      state = AsyncValue.data(items);
       _ref.read(itemsTotalCountProvider.notifier).state = page.totalCount;
       _ref.read(itemsHasMoreProvider.notifier).state = page.hasMore;
-      _updateCaches(page.items, currentListId);
+      _updateCaches(items, currentListId);
     } catch (e, stack) {
       if (!mounted) return;
       state = AsyncValue.error(e, stack);
     }
   }
+
+  List<Item> _withoutRemoved(List<Item> items) =>
+      items.where((item) => !_removedIds.contains(item.id)).toList();
 
   /// Update the item cache and list index for freshly fetched items.
   /// Preserve detail-enriched items (html loaded) — list items don't carry
@@ -199,7 +208,9 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       }
       final existingIds = latest.map((i) => i.id).toSet();
       final fresh =
-          page.items.where((i) => !existingIds.contains(i.id)).toList();
+          _withoutRemoved(page.items)
+              .where((i) => !existingIds.contains(i.id))
+              .toList();
       state = AsyncValue.data([...latest, ...fresh]);
       _ref.read(itemsTotalCountProvider.notifier).state = page.totalCount;
       _ref.read(itemsHasMoreProvider.notifier).state = page.hasMore;
@@ -236,6 +247,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   /// Inject an item into the current list (e.g. for deep-link navigation to
   /// an item beyond the loaded page). Appends to the end if not already present.
   void injectItem(Item item) {
+    _removedIds.remove(item.id);
     final current = state.valueOrNull ?? [];
     if (current.any((i) => i.id == item.id)) return;
     _injectedIds.add(item.id);
@@ -243,9 +255,13 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   }
 
   /// Optimistically remove an item from the current list without re-fetching.
+  /// Pages leave it out until the next fresh load is started.
   void removeItem(String itemId) {
-    final current = state.valueOrNull ?? [];
     _injectedIds.remove(itemId);
+    _removedIds.add(itemId);
+    final current = state.valueOrNull;
+    // Nothing loaded yet, or the load failed: not the same as an empty list.
+    if (current == null) return;
     state = AsyncValue.data(
       current.where((item) => item.id != itemId).toList(),
     );
