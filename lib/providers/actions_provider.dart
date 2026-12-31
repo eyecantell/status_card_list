@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/item.dart';
 import 'context_provider.dart';
@@ -34,6 +36,20 @@ class CardListActions {
       _ref.invalidate(listCountsProvider);
     }
     return success;
+  }
+
+  /// Takes back a move of [itemId] from [fromListId] to [targetListId], and
+  /// loads again what either view shows: the person may have gone from one to
+  /// the other since.
+  Future<bool> undoMove(String itemId, String fromListId, String targetListId) async {
+    final switched = contextSwitchCheck(_ref.read(contextVersion.notifier));
+    final undone = await moveItem(itemId, targetListId, fromListId);
+    if (undone && !switched()) {
+      unawaited(_ref.read(itemsProvider.notifier).refresh());
+      _ref.invalidate(kanbanItemsProvider(fromListId));
+      _ref.invalidate(kanbanItemsProvider(targetListId));
+    }
+    return undone;
   }
 
   Future<void> reorderItems(String listId, int oldIndex, int newIndex) async {

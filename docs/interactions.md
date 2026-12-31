@@ -76,10 +76,10 @@ When a card is expanded, related items (configured via `Item.relatedItemIds`) ap
 
 ## Undo
 
-Moving an item (via swipe or action icon) shows a floating snackbar:
+Moving an item (via swipe or action icon, in the list or on the board) shows a floating snackbar:
 
 ```
 "Task Title moved to Saved"  [Undo]
 ```
 
-The Undo button moves the item back to the original list. The snackbar auto-dismisses after 5 seconds.
+The Undo button moves the item back to the original list. It works from either view, the list or the board, whichever the move was made in. After a context switch it does not: the move belongs to the old context, and the message says that it could not be undone. The snackbar auto-dismisses after 5 seconds.

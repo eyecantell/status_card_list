@@ -9,6 +9,7 @@ import '../providers/kanban_providers.dart';
 import '../providers/lists_provider.dart';
 import '../utils/confirm_dialogs.dart';
 import 'kanban_card.dart';
+import 'move_messages.dart';
 
 class KanbanBoard extends ConsumerWidget {
   final List<ListConfig> columns;
@@ -101,11 +102,10 @@ class KanbanBoard extends ConsumerWidget {
     }
 
     final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
+    final actions = ref.read(actionsProvider);
     bool success;
     try {
-      success = await ref
-          .read(actionsProvider)
-          .moveItem(itemId, fromListId, targetListId);
+      success = await actions.moveItem(itemId, fromListId, targetListId);
     } catch (_) {
       success = false;
     }
@@ -116,94 +116,30 @@ class KanbanBoard extends ConsumerWidget {
     if (!success) {
       // The dragged card snaps back to its source column on rebuild — just
       // tell the user why nothing moved.
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            "Couldn't move $itemTitle — check your connection and try again.",
-          ),
-          backgroundColor: Colors.red[700],
-          duration: const Duration(seconds: 5),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      showMoveFailedMessage(messenger, itemTitle);
       return;
     }
     // The move stands, but the columns are the new context's by now.
     if (switched()) return;
-    if (success) {
-      // Optimistic remove from source column
-      ref.read(kanbanItemsProvider(fromListId).notifier).removeItem(itemId);
-      // Refetch target column
-      ref.invalidate(kanbanItemsProvider(targetListId));
+    // Optimistic remove from source column
+    ref.read(kanbanItemsProvider(fromListId).notifier).removeItem(itemId);
+    // Refetch target column
+    ref.invalidate(kanbanItemsProvider(targetListId));
 
-      final targetConfig = allConfigsList.cast<ListConfig?>().firstWhere(
+    showMovedMessage(
+      messenger,
+      isDark: isDark,
+      actions: actions,
+      switched: switched,
+      itemId: itemId,
+      itemTitle: itemTitle,
+      fromListId: fromListId,
+      targetListId: targetListId,
+      targetConfig: allConfigsList.cast<ListConfig?>().firstWhere(
         (c) => c!.uuid == targetListId,
         orElse: () => allConfigsList.first,
-      );
-      final buttonColor = isDark ? Colors.black87 : Colors.white;
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(
-                  targetConfig != null &&
-                          targetConfig.isHidden &&
-                          targetConfig.uuid.endsWith('-deleted')
-                      ? '$itemTitle permanently deleted'
-                      : '$itemTitle moved to ${targetConfig?.name ?? ""}',
-                ),
-              ),
-              const SizedBox(width: 12),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: buttonColor,
-                  side: BorderSide(color: buttonColor.withAlpha(180)),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 4,
-                  ),
-                ),
-                onPressed: () async {
-                  messenger.hideCurrentSnackBar();
-                  bool undone;
-                  try {
-                    undone = await ref
-                        .read(actionsProvider)
-                        .moveItem(itemId, targetListId, fromListId);
-                  } catch (_) {
-                    undone = false;
-                  }
-                  if (undone) {
-                    ref.invalidate(kanbanItemsProvider(fromListId));
-                    ref.invalidate(kanbanItemsProvider(targetListId));
-                  } else {
-                    messenger.showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          "Couldn't undo — $itemTitle is still in the new list.",
-                        ),
-                        backgroundColor: Colors.red[700],
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                  }
-                },
-                child: const Text(
-                  'Undo',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          duration: const Duration(seconds: 5),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
+      ),
+    );
   }
 }
 
