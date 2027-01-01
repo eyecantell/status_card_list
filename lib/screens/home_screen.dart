@@ -327,7 +327,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _scrollToTarget(ref);
     });
 
-    // What the person did in the old context has no place in the new one.
+    // What the person did in the old context has no place in the new one. A
+    // move still under way is reported when it ends, without an Undo button.
     ref.listen<int>(contextVersion, (_, __) {
       _closeSearchBox(); // resetContextState clears the search itself
       // At once: an Undo button must not be there to press while it fades.

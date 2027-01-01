@@ -153,27 +153,21 @@ void main() {
     expect(find.byType(SnackBar), findsNothing);
   });
 
-  testWidgets('Undo after a switch asks nothing of the new context',
+  testWidgets('Undo after a switch made when the screen is gone is refused',
       (tester) async {
     await show(tester, 'list');
-    // As in an app that changes context without the engine's screen knowing.
-    var switched = false;
-    showMovedMessage(
-      tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)),
-      isDark: false,
-      actions: container.read(actionsProvider),
-      switched: () => switched,
-      itemId: '1',
-      itemTitle: 'Task 1',
-      fromListId: from,
-      targetListId: to,
-      targetConfig: null,
-    );
+    move(tester, 'list');
     await tester.pumpAndSettle();
-    switched = true;
+    // No screen is left to take the message down.
+    tester.state<NavigatorState>(find.byType(Navigator)).pushReplacement(
+        MaterialPageRoute<void>(builder: (_) => const Scaffold()));
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeScreen), findsNothing);
+    resetContextState(ref, defaultListId: from);
+    await tester.pump();
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
-    expect(source.calls('moveItem'), 0);
+    expect(source.calls('moveItem'), 1);
     expect(failure, findsOneWidget);
   });
 
