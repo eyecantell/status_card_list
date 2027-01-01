@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:status_card_list/models/card_list_config.dart';
 import 'package:status_card_list/providers/data_source_provider.dart';
+import 'package:status_card_list/providers/items_provider.dart';
 import 'package:status_card_list/providers/lists_provider.dart';
 import 'package:status_card_list/screens/home_screen.dart';
 import 'package:status_card_list/status_card.dart';
@@ -41,7 +43,9 @@ void main() {
     await source.updateList(list.uuid, list.copyWith(sortMode: sortMode));
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
-      child: const MaterialApp(home: HomeScreen()),
+      child: const MaterialApp(
+        home: HomeScreen(cardListConfig: CardListConfig(searchEnabled: true)),
+      ),
     ));
     await tester.pumpAndSettle();
   }
@@ -57,8 +61,8 @@ void main() {
 
   int saves() => source.calls('updateItemPosition') - 1;
 
-  /// Holds the first card, then drags it below the last.
-  Future<void> dragFirstToEnd(WidgetTester tester) async {
+  /// Takes up the first card and holds it below the last.
+  Future<TestGesture> holdFirstAtEnd(WidgetTester tester) async {
     final cards = find.byType(StatusCard);
     final gesture = await tester.startGesture(tester.getCenter(cards.first));
     await tester.pump(const Duration(milliseconds: 600));
@@ -67,8 +71,29 @@ void main() {
       await gesture.moveBy(Offset(0, end / 10));
       await tester.pump(const Duration(milliseconds: 50));
     }
+    return gesture;
+  }
+
+  /// Drags the first card below the last.
+  Future<void> dragFirstToEnd(WidgetTester tester) async {
+    final gesture = await holdFirstAtEnd(tester);
     await gesture.up();
     await tester.pumpAndSettle();
+  }
+
+  Future<void> chooseList(WidgetTester tester, String listId) async {
+    tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+    await tester.pumpAndSettle();
+    tester.widget<DrawerMenu>(find.byType(DrawerMenu)).onListSelected(listId);
+    tester.state<ScaffoldState>(find.byType(Scaffold).first).closeDrawer();
+    await tester.pumpAndSettle();
+  }
+
+  /// The ids of the whole first list, as the data source has them.
+  Future<List<String>> saved() async {
+    source.pageSize = null;
+    final page = await source.loadItems(listId: source.defaultListId);
+    return [for (final item in page.items) item.id];
   }
 
   Future<void> sortBy(WidgetTester tester, String label) async {
@@ -133,13 +158,7 @@ void main() {
         .read(listConfigsProvider.notifier)
         .setSortMode(other.uuid, 'manual');
     final gate = source.holdNext('loadItems');
-    tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
-    await tester.pumpAndSettle();
-    tester
-        .widget<DrawerMenu>(find.byType(DrawerMenu))
-        .onListSelected(other.uuid);
-    tester.state<ScaffoldState>(find.byType(Scaffold).first).closeDrawer();
-    await tester.pumpAndSettle();
+    await chooseList(tester, other.uuid);
     expect(container.read(currentListIdProvider), other.uuid);
     // Still the cards of the list before
     expect(shown(tester), ['3', '1', '2']);
@@ -151,6 +170,154 @@ void main() {
       tester.widget<StatusCardList>(find.byType(StatusCardList)).canReorder,
       isTrue,
     );
+  });
+
+  testWidgets('no card is dragged during a search, or until the list is back',
+      (tester) async {
+    await show(tester, sortMode: 'manual');
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField);
+
+    // The search has begun, and the whole list is still shown
+    var gate = source.holdNext('loadItems');
+    await tester.enterText(field, 'task');
+    await tester.pump(const Duration(seconds: 1));
+    await dragFirstToEnd(tester);
+    expect(saves(), 0);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(shown(tester).length, greaterThan(1));
+    await dragFirstToEnd(tester);
+    expect(saves(), 0);
+
+    // The search is over, and its results are still shown
+    gate = source.holdNext('loadItems');
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(container.read(searchQueryProvider), isNull);
+    await dragFirstToEnd(tester);
+    expect(saves(), 0);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    await dragFirstToEnd(tester);
+    expect(saves(), 1);
+    expect(shown(tester), ['1', '2', '3']);
+  });
+
+  for (final held in ['updateItemPosition', 'loadItems']) {
+    testWidgets('a second drag waits for $held of the first', (tester) async {
+      await show(tester, sortMode: 'manual');
+      final gate = source.holdNext(held);
+      await dragFirstToEnd(tester);
+      expect(shown(tester), ['3', '1', '2']);
+      await dragFirstToEnd(tester);
+      expect(saves(), 1);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(shown(tester), ['1', '2', '3']);
+      await dragFirstToEnd(tester);
+      expect(saves(), 2);
+      expect(shown(tester), ['2', '3', '1']);
+    });
+  }
+
+  testWidgets('a drag works again after one that was refused', (tester) async {
+    await show(tester, sortMode: 'manual');
+    final gate = source.holdNext('updateItemPosition');
+    await dragFirstToEnd(tester);
+    gate.completeError(StateError('refused'));
+    await tester.pumpAndSettle();
+    expect(shown(tester), ['3', '1', '2']);
+    await dragFirstToEnd(tester);
+    expect(shown(tester), ['1', '2', '3']);
+  });
+
+  testWidgets('a drag in one list does not wait for a save in another',
+      (tester) async {
+    await show(tester, sortMode: 'manual');
+    final other = (await source.loadLists())[1];
+    for (final id in ['1', '2']) {
+      await source.moveItem(
+        itemId: id,
+        fromListId: source.defaultListId,
+        targetListId: other.uuid,
+      );
+    }
+    await container
+        .read(listConfigsProvider.notifier)
+        .setSortMode(other.uuid, 'manual');
+    final gate = source.holdNext('updateItemPosition');
+    await dragFirstToEnd(tester);
+    await chooseList(tester, other.uuid);
+    final before = shown(tester);
+    await dragFirstToEnd(tester);
+    expect(saves(), 2);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(shown(tester), [...before.skip(1), before.first]);
+  });
+
+  testWidgets('a card held while the cards come in another order is not saved',
+      (tester) async {
+    await show(tester, sortMode: 'manual');
+    final gate = source.holdNext('updateItemPosition');
+    await dragFirstToEnd(tester);
+    final gesture = await holdFirstAtEnd(tester);
+    gate.complete();
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(saves(), 1);
+    expect(shown(tester), ['1', '2', '3']);
+    await dragFirstToEnd(tester);
+    expect(shown(tester), ['2', '3', '1']);
+  });
+
+  testWidgets('a screen reader can move a card after a drag that moved none',
+      (tester) async {
+    await show(tester, sortMode: 'manual');
+    final gesture = await tester
+        .startGesture(tester.getCenter(find.byType(StatusCard).first));
+    await tester.pump(const Duration(milliseconds: 600));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(saves(), 0);
+    container.read(itemsProvider.notifier).removeItem('2');
+    await tester.pumpAndSettle();
+    // What the "Move down" action calls
+    tester
+        .widget<ReorderableListView>(find.byType(ReorderableListView))
+        .onReorder(0, 2);
+    await tester.pumpAndSettle();
+    expect(saves(), 1);
+  });
+
+  testWidgets('a card opened from beyond the page is not counted in a place',
+      (tester) async {
+    source.pageSize = 2;
+    await show(tester, sortMode: 'manual');
+    expect(shown(tester), ['3', '1']);
+    final items = container.read(itemsProvider.notifier);
+    items.injectItem(await source.loadItemDetail('2'));
+    await tester.pumpAndSettle();
+    expect(shown(tester), ['3', '1', '2']);
+
+    // Nor while the cards load again
+    final gate = source.holdNext('loadItems');
+    final load = items.refresh();
+    await tester.pump();
+    expect(items.placeInList('3', 2), 1);
+    gate.complete();
+    await load;
+    items.injectItem(await source.loadItemDetail('2'));
+    await tester.pumpAndSettle();
+
+    await dragFirstToEnd(tester);
+    expect(await saved(), ['1', '3', '2']);
   });
 
   testWidgets('a card dropped after the order has changed is not saved',

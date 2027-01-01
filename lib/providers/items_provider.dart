@@ -77,7 +77,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   /// to show any more, which drops a fresh load in the same way.
   int _loadGeneration = 0;
 
-  /// Items appended via injectItem() since the last fresh load. They were
+  /// Items appended via injectItem() since the last fresh load landed. They were
   /// never part of the server's sequential ordering, so loadMore() must not
   /// count them toward the next page offset. Ids are removed again when the
   /// item resurfaces in a real server page (it's then inside the covered
@@ -88,13 +88,24 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   /// before an item moved away may still hold it, and must not bring it back.
   final Set<String> _removedIds = {};
 
-  /// The list whose items are held, and the sort order they came in.
-  (String, String)? _held;
+  /// The list whose items are held, the sort order they came in, and what was
+  /// searched for, which is empty without a search.
+  (String, String, String)? _held;
 
-  /// Whether the items held were loaded for [listId] in its manual order. In
-  /// any other an item's index here says nothing of its place in that order.
+  /// Whether the items held were loaded for [listId] in its manual order, and
+  /// not as the results of a search. In any other case an item's index here
+  /// says nothing of its place in that order.
   bool holdsManualOrderOf(String listId) =>
-      _held == (listId, SortOption.manual.id);
+      _held == (listId, SortOption.manual.id, '');
+
+  /// The place in the list for the item with [itemId] when it is put at [index]
+  /// among the other items held. An injected item is shown last, wherever it is
+  /// in the list, so it is not counted.
+  int placeInList(String itemId, int index) => (state.valueOrNull ?? <Item>[])
+      .where((item) => item.id != itemId)
+      .take(index)
+      .where((item) => !_injectedIds.contains(item.id))
+      .length;
 
   ItemsNotifier(this._dataSource, this._ref)
     : super(const AsyncValue.loading()) {
@@ -108,7 +119,6 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
     if (!mounted) return;
     final generation = ++_loadGeneration;
     _choosingList = true;
-    _injectedIds.clear();
     _removedIds.clear();
     // Clear a possibly-stuck loading-more flag (e.g. a loadMore() orphaned by
     // a company switch disposing the previous notifier mid-flight).
@@ -117,6 +127,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       if (_ref.read(currentListIdProvider).isEmpty &&
           !_ref.read(currentListIsNotShownProvider)) {
         _choosingList = false;
+        _injectedIds.clear();
         state = const AsyncValue.data([]);
         return;
       }
@@ -176,7 +187,8 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       // replacement notifier has its own load, and writing here would throw.
       if (!mounted || generation != _loadGeneration) return;
       final items = _withoutRemoved(page.items);
-      _held = (currentListId, sortMode);
+      _held = (currentListId, sortMode, searchQuery ?? '');
+      _injectedIds.clear();
       state = AsyncValue.data(items);
       _ref.read(itemsTotalCountProvider.notifier).state = page.totalCount;
       _ref.read(itemsHasMoreProvider.notifier).state = page.hasMore;
@@ -298,6 +310,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   /// must not start with the items of the last.
   void _clear() {
     _loadGeneration++;
+    _injectedIds.clear();
     state = const AsyncValue.data([]);
     _ref.read(itemsTotalCountProvider.notifier).state = 0;
     _ref.read(itemsHasMoreProvider.notifier).state = false;

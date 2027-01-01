@@ -210,10 +210,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return true;
   }
 
-  /// Whether the list on screen is in manual order, and not still showing
-  /// cards that were loaded in another order or for another list: a place among
-  /// those says nothing of the place to save.
+  /// The lists with a place being saved, until their cards have loaded again:
+  /// what is on screen till then is the order before it.
+  final _reordering = <(ItemsNotifier, String)>{};
+
+  /// Whether the list on screen is in manual order with no search on, and not
+  /// still showing cards that were loaded in another order, by a search or for
+  /// another list: a place among those says nothing of the place to save.
   bool _canReorder() =>
+      (ref.read(searchQueryProvider) ?? '').isEmpty &&
       ref.read(currentListConfigProvider)?.sortMode == SortOption.manual.id &&
       ref
           .read(itemsProvider.notifier)
@@ -223,6 +228,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     // The order may have changed during the drag
     if (!_canReorder()) return;
     final currentListId = ref.read(currentListIdProvider);
+    final reordering = (ref.read(itemsProvider.notifier), currentListId);
+    if (!_reordering.add(reordering)) return;
     final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
     final messenger = ScaffoldMessenger.of(context);
 
@@ -232,6 +239,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           .reorderItems(currentListId, oldIndex, newIndex);
     } catch (_) {
       showOrderNotSavedMessage(messenger, switched: switched());
+    } finally {
+      _reordering.remove(reordering);
     }
   }
 
