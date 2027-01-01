@@ -446,7 +446,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (listConfigsState.hasValue) {
         return Scaffold(
           drawer: _drawerWithoutLists(
-            onCreateList: widget.cardListConfig?.onCreateList,
+            // Not where lists are hidden: the current one may be among them, and
+            // its cards would show under the new list's name (TD-020).
+            onCreateList:
+                allConfigs.isEmpty ? widget.cardListConfig?.onCreateList : null,
           ),
           appBar: AppBar(title: const Text('No Lists')),
           body: Center(

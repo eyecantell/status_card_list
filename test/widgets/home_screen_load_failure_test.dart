@@ -222,6 +222,7 @@ void main() {
       HomeScreen(cardListConfig: CardListConfig(onCreateList: () {})),
     );
     expect(find.text('No Lists'), findsOneWidget);
+    expect(find.text('No lists available for this company.'), findsOneWidget);
     await openDrawer(tester);
     expect(find.text('New list'), findsOneWidget);
   });

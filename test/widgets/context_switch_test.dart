@@ -281,24 +281,13 @@ void main() {
 
     await tester.tap(find.byTooltip('Open navigation menu'));
     await tester.pumpAndSettle();
-    expect(find.text('New list'), findsOneWidget);
+    expect(find.text('New list'), findsNothing);
     await tester.tap(find.byType(DropdownButton<String>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('A').last);
     await tester.pumpAndSettle();
     expectOn('a');
     expect(allHidden, findsNothing);
-  });
-
-  testWidgets('a list made where all are hidden is shown', (tester) async {
-    source.hidden.add('a');
-    await show(tester);
-    await container
-        .read(listConfigsProvider.notifier)
-        .createConfig(name: 'Made now');
-    await tester.pumpAndSettle();
-    expect(find.text('Made now'), findsWidgets);
-    expect(find.byTooltip('Switch company'), findsOneWidget);
   });
 
   testWidgets('a drawer that was open does not come back after a load',
