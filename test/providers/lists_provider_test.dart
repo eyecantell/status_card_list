@@ -253,6 +253,43 @@ void main() {
           await notifier().setSortMode(source.defaultListId, 'title'), isTrue);
     });
 
+    test('saves that overlap keep what each changed', () async {
+      final lists = container.read(listConfigsProvider).requireValue;
+      final sort = source.holdNext('updateListFields');
+      final sorted = notifier().setSortMode(lists.first.uuid, 'title');
+      await notifier().updateConfig(lists.first.copyWith(name: 'new'));
+      await notifier().deleteConfig(lists.last.uuid);
+      sort.complete();
+      expect(await sorted, isTrue);
+
+      final update = source.holdNext('updateList');
+      final second = lists[1].copyWith(name: 'second');
+      final updated = notifier().updateConfig(second);
+      await notifier().setSortMode(lists.first.uuid, 'dateAscending');
+      update.complete();
+      expect(await updated, isTrue);
+
+      final after = container.read(listConfigsProvider).requireValue;
+      expect(after.map((c) => c.uuid), isNot(contains(lists.last.uuid)));
+      expect(after.first.name, 'new');
+      expect(after.first.sortMode, 'dateAscending');
+      expect(after[1].name, 'second');
+    });
+
+    test('a save that ends after the notifier is gone was still made',
+        () async {
+      final lists = container.read(listConfigsProvider).requireValue;
+      final update = source.holdNext('updateList');
+      final sort = source.holdNext('updateListFields');
+      final updated = notifier().updateConfig(lists.first);
+      final sorted = notifier().setSortMode(lists.first.uuid, 'title');
+      container.invalidate(listConfigsProvider);
+      update.complete();
+      sort.complete();
+      expect(await updated, isTrue);
+      expect(await sorted, isTrue);
+    });
+
     test('a list that is not there is not saved', () async {
       final gone = container
           .read(listConfigsProvider)

@@ -88,18 +88,32 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
   /// Reload configs from data source
   Future<void> refresh() => _load();
 
+  ListConfig? _find(String listId) => (state.valueOrNull ?? [])
+      .where((config) => config.uuid == listId)
+      .firstOrNull;
+
+  /// Changes one list in the lists as they now are: another call may have
+  /// changed them while a save was under way.
+  void _replace(String listId, ListConfig Function(ListConfig) change) {
+    if (!mounted) return;
+    final configs = state.valueOrNull;
+    if (configs == null) return;
+    state = AsyncValue.data([
+      for (final config in configs)
+        config.uuid == listId ? change(config) : config,
+    ]);
+  }
+
   /// Update a single config. Returns whether it was saved; when it was not, the
   /// lists stay as they were.
   Future<bool> updateConfig(ListConfig config) async {
-    final configs = state.valueOrNull ?? [];
-    final index = configs.indexWhere((c) => c.uuid == config.uuid);
-    if (index < 0) return false;
+    if (_find(config.uuid) == null) return false;
     try {
       await _dataSource.updateList(config.uuid, config);
     } catch (_) {
       return false;
     }
-    if (mounted) state = AsyncValue.data([...configs]..[index] = config);
+    _replace(config.uuid, (_) => config);
     return true;
   }
 
@@ -133,16 +147,14 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
   /// changed (e.g. a rename). Returns whether it was saved; when it was not,
   /// the lists stay as they were.
   Future<bool> setSortMode(String listId, String mode) async {
-    final configs = state.valueOrNull ?? [];
-    final index = configs.indexWhere((c) => c.uuid == listId);
-    if (index < 0) return false;
-    final updated = configs[index].copyWith(sortMode: mode);
+    final updated = _find(listId)?.copyWith(sortMode: mode);
+    if (updated == null) return false;
     try {
       await _dataSource.updateListFields(listId, updated, {'sort_mode'});
     } catch (_) {
       return false;
     }
-    if (mounted) state = AsyncValue.data([...configs]..[index] = updated);
+    _replace(listId, (config) => config.copyWith(sortMode: mode));
     return true;
   }
 

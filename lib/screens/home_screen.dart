@@ -215,6 +215,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final currentListId = ref.read(currentListIdProvider);
     final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
     final messenger = ScaffoldMessenger.of(context);
+    final wasManual = ref.read(currentListConfigProvider)?.sortMode == 'manual';
 
     await ref
         .read(actionsProvider)
@@ -226,8 +227,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final saved = await ref
         .read(listConfigsProvider.notifier)
         .setSortMode(currentListId, 'manual');
-    if (!saved) {
-      showSaveFailedMessage(messenger, 'the sort order');
+    // The card's place is saved: it is lost to sight only under another order.
+    if (!saved && !wasManual) {
+      showSaveFailedMessage(
+        messenger,
+        'the sort order',
+        switched: switched(),
+      );
     }
   }
 
@@ -272,6 +278,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final isDeletable =
         widget.cardListConfig?.isListDeletable?.call(config) ?? false;
     final messenger = ScaffoldMessenger.of(context);
+    final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
 
     showDialog(
       context: context,
@@ -286,13 +293,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         widget.cardListConfig?.onDeleteList?.call(config.uuid)
                     : null,
             onSave: (updatedConfig) async {
-              final saved = await ref
-                  .read(listConfigsProvider.notifier)
-                  .updateConfig(updatedConfig);
+              // The new context may have a list with the same id
+              final saved =
+                  !switched() &&
+                  await ref
+                      .read(listConfigsProvider.notifier)
+                      .updateConfig(updatedConfig);
               if (!saved) {
                 showSaveFailedMessage(
                   messenger,
                   'the settings of ${config.name}',
+                  switched: switched(),
                 );
               }
             },
@@ -322,14 +333,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _setSortMode(String modeId) async {
     final currentListId = ref.read(currentListIdProvider);
     final messenger = ScaffoldMessenger.of(context);
+    final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
     final saved = await ref
         .read(listConfigsProvider.notifier)
         .setSortMode(currentListId, modeId);
     if (!saved) {
-      showSaveFailedMessage(messenger, 'the sort order');
+      showSaveFailedMessage(
+        messenger,
+        'the sort order',
+        switched: switched(),
+      );
       return;
     }
-    if (!mounted) return;
+    if (!mounted || switched()) return;
     // Refresh items with new sort mode
     ref.read(itemsProvider.notifier).refresh();
   }

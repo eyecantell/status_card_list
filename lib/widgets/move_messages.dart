@@ -97,13 +97,20 @@ void showMoveFailedMessage(ScaffoldMessengerState messenger, String itemTitle) {
   );
 }
 
-/// Says that [what] the person changed was not saved.
-void showSaveFailedMessage(ScaffoldMessengerState messenger, String what) {
+/// Says that [what] the person changed was not saved. [switched] is whether the
+/// context was switched since: then there is nothing to try again here.
+void showSaveFailedMessage(
+  ScaffoldMessengerState messenger,
+  String what, {
+  required bool switched,
+}) {
   _show(
     messenger,
     SnackBar(
       content: Text(
-        "Couldn't save $what — check your connection and try again.",
+        switched
+            ? "Couldn't save $what of the lists you left."
+            : "Couldn't save $what — check your connection and try again.",
       ),
       backgroundColor: Colors.red[700],
       duration: const Duration(seconds: 5),
