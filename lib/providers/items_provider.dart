@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/item.dart';
 import '../models/list_config.dart';
+import '../models/sort_option.dart';
 import '../data_source/card_list_data_source.dart';
 import 'data_source_provider.dart';
 import 'lists_provider.dart';
@@ -87,6 +88,14 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   /// before an item moved away may still hold it, and must not bring it back.
   final Set<String> _removedIds = {};
 
+  /// The list whose items are held, and the sort order they came in.
+  (String, String)? _held;
+
+  /// Whether the items held were loaded for [listId] in its manual order. In
+  /// any other an item's index here says nothing of its place in that order.
+  bool holdsManualOrderOf(String listId) =>
+      _held == (listId, SortOption.manual.id);
+
   ItemsNotifier(this._dataSource, this._ref)
     : super(const AsyncValue.loading()) {
     _lastLoad = _doLoad();
@@ -167,6 +176,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       // replacement notifier has its own load, and writing here would throw.
       if (!mounted || generation != _loadGeneration) return;
       final items = _withoutRemoved(page.items);
+      _held = (currentListId, sortMode);
       state = AsyncValue.data(items);
       _ref.read(itemsTotalCountProvider.notifier).state = page.totalCount;
       _ref.read(itemsHasMoreProvider.notifier).state = page.hasMore;

@@ -23,7 +23,7 @@ void main() {
 
   setUp(() async {
     source = await GatedDataSource.create();
-    // Else the list view does not show the place that was saved (TD-021).
+    // The list view lets a card be dragged in this order only.
     final list = (await source.loadLists()).first;
     await source.updateList(list.uuid, list.copyWith(sortMode: 'manual'));
     container = ProviderContainer(
@@ -138,6 +138,22 @@ void main() {
         expect(source.calls('loadItems'), loads);
       });
     }
+  }
+
+  for (final refused in [false, true]) {
+    testWidgets(
+        'a place that is ${refused ? 'refused' : 'saved'} after the screen is '
+        'gone raises nothing', (tester) async {
+      await show(tester, 'list');
+      final gate = source.holdNext('updateItemPosition');
+      await drag(tester, 'list');
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: const SizedBox(),
+      ));
+      refused ? gate.completeError(StateError('refused')) : gate.complete();
+      await tester.pumpAndSettle();
+    });
   }
 
   testWidgets('a place saved after a switch makes no column for the old list',

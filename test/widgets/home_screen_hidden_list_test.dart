@@ -87,10 +87,16 @@ void main() {
       (tester) async {
     source.hidden.add(_review);
     await show(tester);
+    // A drag needs the manual order
+    await tester.tap(find.byTooltip('Sort order'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Manual').last);
+    await tester.pumpAndSettle();
+    source.changed.clear();
     final list = tester.widget<StatusCardList>(find.byType(StatusCardList));
     list.onReorder(0, 1);
     await tester.pumpAndSettle();
-    expect(source.changed, ['position $_saved', 'fields $_saved']);
+    expect(source.changed, ['position $_saved']);
 
     source.changed.clear();
     await tester.tap(find.byTooltip('Sort order'));

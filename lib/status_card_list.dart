@@ -30,6 +30,10 @@ class StatusCardList extends StatefulWidget {
   /// Used for pagination ("Load more") affordances.
   final Widget? footer;
 
+  /// Whether the person can move a card to another place in the list. When
+  /// false, [onReorder] is not called.
+  final bool canReorder;
+
   const StatusCardList({
     super.key,
     required this.items,
@@ -53,6 +57,7 @@ class StatusCardList extends StatefulWidget {
     this.scrollTargetItemId,
     this.scrollTargetKey,
     this.footer,
+    this.canReorder = true,
   });
 
   @override
@@ -90,6 +95,21 @@ class _StatusCardListState extends State<StatusCardList> {
         : card;
   }
 
+  /// The cards where none can be moved. Not a [ReorderableListView] that
+  /// ignores drags: that still offers a screen reader to move each card. The
+  /// cards start afresh when this changes: moved into the other list by a global
+  /// key, one whose tooltip shows breaks the layout.
+  Widget _buildFixedCards() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (int index = 0; index < widget.items.length; index++)
+        RepaintBoundary(
+          key: ValueKey(widget.items[index].id),
+          child: Semantics(container: true, child: _buildCard(index)),
+        ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     return Theme(
@@ -99,40 +119,43 @@ class _StatusCardListState extends State<StatusCardList> {
         physics: const ClampingScrollPhysics(),
         child: Column(
           children: [
-            ReorderableListView(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              buildDefaultDragHandles: false,
-              onReorder: (oldIndex, newIndex) {
-                widget.onReorder(oldIndex, newIndex);
-              },
-              proxyDecorator: (child, index, animation) {
-                return Material(
-                  elevation: 4.0,
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    width: MediaQuery.of(context).size.width - 32,
-                    padding: const EdgeInsets.all(12.0),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).cardTheme.color,
-                      borderRadius: BorderRadius.circular(8),
+            if (!widget.canReorder)
+              _buildFixedCards()
+            else
+              ReorderableListView(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                buildDefaultDragHandles: false,
+                onReorder: (oldIndex, newIndex) {
+                  widget.onReorder(oldIndex, newIndex);
+                },
+                proxyDecorator: (child, index, animation) {
+                  return Material(
+                    elevation: 4.0,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      width: MediaQuery.of(context).size.width - 32,
+                      padding: const EdgeInsets.all(12.0),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).cardTheme.color,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        widget.items[index].title,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
                     ),
-                    child: Text(
-                      widget.items[index].title,
-                      style: Theme.of(context).textTheme.titleLarge,
+                  );
+                },
+                children: [
+                  for (int index = 0; index < widget.items.length; index++)
+                    ReorderableDelayedDragStartListener(
+                      key: ValueKey(widget.items[index].id),
+                      index: index,
+                      child: _buildCard(index),
                     ),
-                  ),
-                );
-              },
-              children: [
-                for (int index = 0; index < widget.items.length; index++)
-                  ReorderableDelayedDragStartListener(
-                    key: ValueKey(widget.items[index].id),
-                    index: index,
-                    child: _buildCard(index),
-                  ),
-              ],
-            ),
+                ],
+              ),
             if (widget.footer != null) widget.footer!,
           ],
         ),

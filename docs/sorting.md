@@ -42,7 +42,7 @@ If you don't provide `sortOptions`, the engine uses `SortOption.defaults` which 
 SortOption.manual  // static const, id: 'manual'
 ```
 
-Manual sort preserves insertion order (no comparator). This is automatically set when the user drag-to-reorders items.
+Manual sort preserves insertion order (no comparator). In the list view, cards can be dragged to another place only in this order; a drag never changes the sort order. Keep an option with the id `'manual'` in `sortOptions` where people are to reorder cards.
 
 ### Sort by an Item field
 
@@ -324,7 +324,7 @@ The server must handle these sort values. For `recentlyMoved`, the server would 
 
 ## Tips
 
-- The `'manual'` sort ID is special: the engine sets it automatically after drag-to-reorder. Use `SortOption.manual.id` instead of raw `'manual'` strings for safer references.
+- The `'manual'` sort ID is special: the list view lets cards be dragged to another place only while it is the list's `sortMode`. Use `SortOption.manual.id` instead of raw `'manual'` strings for safer references.
 - Equality is based on `id` only, so two `SortOption` instances with the same `id` are considered equal regardless of label or comparator.
 - `SortOption` is a plain Dart class (not Freezed) because `Comparator` functions can't be serialized.
 - `ListConfig.sortMode` defaults to `'manual'`. Existing persisted data with old enum strings (e.g., `"dateAscending"`) will be read as-is since they're now just strings.
