@@ -93,18 +93,19 @@ void main() {
     });
   }
 
-  testWidgets('a save that fails leaves a way back', (tester) async {
+  testWidgets('a later load that fails leaves a way back', (tester) async {
     source.failing.add('contexts');
     await show(tester);
     expect(find.byTooltip('Switch company'), findsNothing);
     source.failing
       ..clear()
-      ..add('save');
+      ..add('lists');
     await container
         .read(listConfigsProvider.notifier)
-        .setSortMode(source.defaultListId, 'manual');
+        .refresh();
     await tester.pumpAndSettle();
     expect(failed, findsOneWidget);
+    source.failing.clear();
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(find.byType(StatusCard), findsWidgets);
@@ -142,14 +143,15 @@ void main() {
     container.read(itemsProvider.notifier).loadMore();
     await tester.pump();
     expect(container.read(itemsLoadingMoreProvider), isTrue);
-    source.failing.add('save');
+    source.failing.add('lists');
     await container
         .read(listConfigsProvider.notifier)
-        .setSortMode(source.defaultListId, 'manual');
+        .refresh();
     await tester.pumpAndSettle();
     expect(failed, findsOneWidget);
 
     source.nextPage = null;
+    source.failing.clear();
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(find.byType(StatusCard), findsWidgets);
@@ -239,16 +241,6 @@ class _FailingDataSource extends InMemoryDataSource
   Future<Map<String, dynamic>> getStatus() async {
     _check('counts');
     return super.getStatus();
-  }
-
-  @override
-  Future<void> updateListFields(
-    String listId,
-    ListConfig config,
-    Set<String> fields,
-  ) async {
-    _check('save');
-    await super.updateListFields(listId, config, fields);
   }
 
   @override

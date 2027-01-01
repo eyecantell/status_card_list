@@ -97,6 +97,30 @@ void showMoveFailedMessage(ScaffoldMessengerState messenger, String itemTitle) {
   );
 }
 
+/// Says that [what] the person changed was not saved, or what else [verb] says
+/// was not done to it. [switched] is whether the
+/// context was switched since: then there is nothing to try again here.
+void showSaveFailedMessage(
+  ScaffoldMessengerState messenger,
+  String what, {
+  required bool switched,
+  String verb = 'save',
+}) {
+  _show(
+    messenger,
+    SnackBar(
+      content: Text(
+        switched
+            ? "Couldn't $verb $what of the lists you left."
+            : "Couldn't $verb $what — check your connection and try again.",
+      ),
+      backgroundColor: Colors.red[700],
+      duration: const Duration(seconds: 5),
+      behavior: SnackBarBehavior.floating,
+    ),
+  );
+}
+
 /// Shows [message] in place of the last one. A move can outlast even the
 /// messenger, where an app gives the screen one of its own.
 void _show(ScaffoldMessengerState messenger, SnackBar message) {

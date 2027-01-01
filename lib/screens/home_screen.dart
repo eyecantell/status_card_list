@@ -214,17 +214,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _handleReorder(int oldIndex, int newIndex) async {
     final currentListId = ref.read(currentListIdProvider);
     final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
+    final messenger = ScaffoldMessenger.of(context);
+    final wasManual = ref.read(currentListConfigProvider)?.sortMode == 'manual';
 
     await ref
         .read(actionsProvider)
         .reorderItems(currentListId, oldIndex, newIndex);
     // The new context may have a list with the same id
-    if (switched()) return;
+    if (!mounted || switched()) return;
 
     // Set sort mode to manual
-    await ref
+    final saved = await ref
         .read(listConfigsProvider.notifier)
         .setSortMode(currentListId, 'manual');
+    // The card's place is saved: it is lost to sight only under another order.
+    if (!saved && !wasManual) {
+      showSaveFailedMessage(
+        messenger,
+        'the sort order',
+        switched: switched(),
+      );
+    }
   }
 
   void _handleNavigateToItem(
@@ -267,6 +277,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final allConfigs = ref.read(listConfigsProvider).valueOrNull ?? [];
     final isDeletable =
         widget.cardListConfig?.isListDeletable?.call(config) ?? false;
+    final messenger = ScaffoldMessenger.of(context);
+    final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
 
     showDialog(
       context: context,
@@ -277,13 +289,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             isDeletable: isDeletable,
             onDelete:
                 isDeletable
-                    ? () =>
-                        widget.cardListConfig?.onDeleteList?.call(config.uuid)
+                    ? () {
+                      // As for a save below
+                      if (switched()) {
+                        showSaveFailedMessage(
+                          messenger,
+                          config.name,
+                          switched: true,
+                          verb: 'delete',
+                        );
+                        return;
+                      }
+                      widget.cardListConfig?.onDeleteList?.call(config.uuid);
+                    }
                     : null,
             onSave: (updatedConfig) async {
-              await ref
-                  .read(listConfigsProvider.notifier)
-                  .updateConfig(updatedConfig);
+              // The new context may have a list with the same id
+              final saved =
+                  !switched() &&
+                  await ref
+                      .read(listConfigsProvider.notifier)
+                      .updateConfig(updatedConfig);
+              if (!saved) {
+                showSaveFailedMessage(
+                  messenger,
+                  'the settings of ${config.name}',
+                  switched: switched(),
+                );
+              }
             },
           ),
     );
@@ -310,9 +343,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   void _setSortMode(String modeId) async {
     final currentListId = ref.read(currentListIdProvider);
-    await ref
+    final messenger = ScaffoldMessenger.of(context);
+    final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
+    final saved = await ref
         .read(listConfigsProvider.notifier)
         .setSortMode(currentListId, modeId);
+    if (!saved) {
+      showSaveFailedMessage(
+        messenger,
+        'the sort order',
+        switched: switched(),
+      );
+      return;
+    }
+    if (!mounted || switched()) return;
     // Refresh items with new sort mode
     ref.read(itemsProvider.notifier).refresh();
   }
