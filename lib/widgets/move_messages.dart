@@ -97,6 +97,21 @@ void showMoveFailedMessage(ScaffoldMessengerState messenger, String itemTitle) {
   );
 }
 
+/// Says that [what] the person changed was not saved.
+void showSaveFailedMessage(ScaffoldMessengerState messenger, String what) {
+  _show(
+    messenger,
+    SnackBar(
+      content: Text(
+        "Couldn't save $what — check your connection and try again.",
+      ),
+      backgroundColor: Colors.red[700],
+      duration: const Duration(seconds: 5),
+      behavior: SnackBarBehavior.floating,
+    ),
+  );
+}
+
 /// Shows [message] in place of the last one. A move can outlast even the
 /// messenger, where an app gives the screen one of its own.
 void _show(ScaffoldMessengerState messenger, SnackBar message) {

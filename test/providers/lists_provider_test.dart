@@ -229,17 +229,61 @@ void main() {
       expect(container.read(listConfigsProvider).hasError, isTrue);
     });
 
-    test('an update that fails shows its error', () async {
-      final config = container.read(listConfigsProvider).requireValue.first;
+    test('an update that fails says so and leaves the lists as they were',
+        () async {
+      final lists = container.read(listConfigsProvider).requireValue;
       source.holdNext('updateList').completeError(StateError('refused'));
-      await notifier().updateConfig(config);
-      expect(container.read(listConfigsProvider).hasError, isTrue);
+      expect(await notifier().updateConfig(lists.first.copyWith(name: 'new')),
+          isFalse);
+      expect(container.read(listConfigsProvider), AsyncValue.data(lists));
+      expect(await notifier().updateConfig(lists.first.copyWith(name: 'new')),
+          isTrue);
+      expect(container.read(listConfigsProvider).requireValue.first.name,
+          'new');
     });
 
-    test('a sort mode that fails to save shows its error', () async {
+    test('a sort mode that fails to save leaves the lists as they were',
+        () async {
+      final lists = container.read(listConfigsProvider).requireValue;
       source.holdNext('updateListFields').completeError(StateError('refused'));
-      await notifier().setSortMode(source.defaultListId, 'title');
+      expect(await notifier().setSortMode(source.defaultListId, 'title'),
+          isFalse);
+      expect(container.read(listConfigsProvider), AsyncValue.data(lists));
+      expect(
+          await notifier().setSortMode(source.defaultListId, 'title'), isTrue);
+    });
+
+    test('a list that is not there is not saved', () async {
+      final gone = container
+          .read(listConfigsProvider)
+          .requireValue
+          .first
+          .copyWith(uuid: 'gone');
+      expect(await notifier().updateConfig(gone), isFalse);
+      expect(await notifier().setSortMode('gone', 'title'), isFalse);
+      expect(source.calls('updateList'), 0);
+      expect(source.calls('updateListFields'), 0);
+    });
+
+    test('with the lists failed, every call ends and the failure stays',
+        () async {
+      final lists = container.read(listConfigsProvider).requireValue;
+      source.holdNext('loadLists').completeError(StateError('refused'));
+      await notifier().refresh();
+
+      expect(await notifier().updateConfig(lists.first), isFalse);
+      expect(await notifier().setSortMode(lists.first.uuid, 'title'), isFalse);
+      await notifier().sanitizeConfigs({});
+      final made = await notifier().createConfig(name: 'made');
       expect(container.read(listConfigsProvider).hasError, isTrue);
+      await notifier().deleteConfig(lists.last.uuid);
+      expect(container.read(listConfigsProvider).hasError, isTrue);
+
+      await notifier().refresh();
+      final ids =
+          container.read(listConfigsProvider).requireValue.map((c) => c.uuid);
+      expect(ids, contains(made.uuid));
+      expect(ids, isNot(contains(lists.last.uuid)));
     });
 
     test('sanitizeConfigs drops what points at a deleted list', () async {

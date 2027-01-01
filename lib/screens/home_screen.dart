@@ -214,17 +214,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _handleReorder(int oldIndex, int newIndex) async {
     final currentListId = ref.read(currentListIdProvider);
     final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
+    final messenger = ScaffoldMessenger.of(context);
 
     await ref
         .read(actionsProvider)
         .reorderItems(currentListId, oldIndex, newIndex);
     // The new context may have a list with the same id
-    if (switched()) return;
+    if (!mounted || switched()) return;
 
     // Set sort mode to manual
-    await ref
+    final saved = await ref
         .read(listConfigsProvider.notifier)
         .setSortMode(currentListId, 'manual');
+    if (!saved) {
+      showSaveFailedMessage(messenger, 'the sort order');
+    }
   }
 
   void _handleNavigateToItem(
@@ -267,6 +271,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final allConfigs = ref.read(listConfigsProvider).valueOrNull ?? [];
     final isDeletable =
         widget.cardListConfig?.isListDeletable?.call(config) ?? false;
+    final messenger = ScaffoldMessenger.of(context);
 
     showDialog(
       context: context,
@@ -281,9 +286,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         widget.cardListConfig?.onDeleteList?.call(config.uuid)
                     : null,
             onSave: (updatedConfig) async {
-              await ref
+              final saved = await ref
                   .read(listConfigsProvider.notifier)
                   .updateConfig(updatedConfig);
+              if (!saved) {
+                showSaveFailedMessage(
+                  messenger,
+                  'the settings of ${config.name}',
+                );
+              }
             },
           ),
     );
@@ -310,9 +321,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   void _setSortMode(String modeId) async {
     final currentListId = ref.read(currentListIdProvider);
-    await ref
+    final messenger = ScaffoldMessenger.of(context);
+    final saved = await ref
         .read(listConfigsProvider.notifier)
         .setSortMode(currentListId, modeId);
+    if (!saved) {
+      showSaveFailedMessage(messenger, 'the sort order');
+      return;
+    }
+    if (!mounted) return;
     // Refresh items with new sort mode
     ref.read(itemsProvider.notifier).refresh();
   }

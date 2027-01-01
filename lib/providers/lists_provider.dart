@@ -88,26 +88,28 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
   /// Reload configs from data source
   Future<void> refresh() => _load();
 
-  /// Update a single config
-  Future<void> updateConfig(ListConfig config) async {
-    final configs = state.value ?? [];
+  /// Update a single config. Returns whether it was saved; when it was not, the
+  /// lists stay as they were.
+  Future<bool> updateConfig(ListConfig config) async {
+    final configs = state.valueOrNull ?? [];
     final index = configs.indexWhere((c) => c.uuid == config.uuid);
-    if (index >= 0) {
-      final saved = await AsyncValue.guard(() async {
-        await _dataSource.updateList(config.uuid, config);
-        return [...configs]..[index] = config;
-      });
-      if (!mounted) return;
-      state = saved;
+    if (index < 0) return false;
+    try {
+      await _dataSource.updateList(config.uuid, config);
+    } catch (_) {
+      return false;
     }
+    if (mounted) state = AsyncValue.data([...configs]..[index] = config);
+    return true;
   }
 
   /// Create a new list and add it to state
   Future<ListConfig> createConfig({required String name}) async {
     final config = await _dataSource.createList(name: name);
     if (!mounted) return config;
-    final configs = state.value ?? [];
-    state = AsyncValue.data([...configs, config]);
+    final configs = state.valueOrNull;
+    // With no lists loaded, this one alone would pass for all of them.
+    if (configs != null) state = AsyncValue.data([...configs, config]);
     return config;
   }
 
@@ -117,7 +119,8 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
     // The clean-up below would go to the new context. The old one's lists keep
     // their references to the deleted list (TD-005).
     if (!mounted) return;
-    final configs = state.value ?? [];
+    final configs = state.valueOrNull;
+    if (configs == null) return;
     final updated = configs.where((c) => c.uuid != listId).toList();
     state = AsyncValue.data(updated);
     // Sanitize remaining configs to remove references to deleted list
@@ -127,24 +130,25 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
 
   /// Set sort mode for a specific list. Sends a partial update (sort_mode
   /// only) so a stale cached config can't clobber fields another session
-  /// changed (e.g. a rename).
-  Future<void> setSortMode(String listId, String mode) async {
-    final configs = state.value ?? [];
+  /// changed (e.g. a rename). Returns whether it was saved; when it was not,
+  /// the lists stay as they were.
+  Future<bool> setSortMode(String listId, String mode) async {
+    final configs = state.valueOrNull ?? [];
     final index = configs.indexWhere((c) => c.uuid == listId);
-    if (index >= 0) {
-      final updated = configs[index].copyWith(sortMode: mode);
-      final saved = await AsyncValue.guard(() async {
-        await _dataSource.updateListFields(listId, updated, {'sort_mode'});
-        return [...configs]..[index] = updated;
-      });
-      if (!mounted) return;
-      state = saved;
+    if (index < 0) return false;
+    final updated = configs[index].copyWith(sortMode: mode);
+    try {
+      await _dataSource.updateListFields(listId, updated, {'sort_mode'});
+    } catch (_) {
+      return false;
     }
+    if (mounted) state = AsyncValue.data([...configs]..[index] = updated);
+    return true;
   }
 
   /// Sanitize configs by removing references to deleted lists
   Future<void> sanitizeConfigs(Set<String> validListIds) async {
-    final configs = state.value;
+    final configs = state.valueOrNull;
     if (configs == null) return;
 
     var needsUpdate = false;
