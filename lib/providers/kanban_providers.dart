@@ -116,6 +116,8 @@ class KanbanColumnNotifier
 
     // The old context's items must not return to the cleared shared caches.
     if (!isWanted()) return page.items;
+    // What was done before these came is settled by them.
+    _order = null;
 
     // Update shared caches
     final indexUpdate = <String, String>{};
@@ -145,7 +147,7 @@ class KanbanColumnNotifier
   }
 
   void removeItem(String itemId) {
-    _order?.steps.add((itemId: itemId, index: null));
+    _order?.steps.add(_Step(itemId, null));
     final current = state.valueOrNull ?? [];
     state = AsyncValue.data(
         current.where((item) => item.id != itemId).toList());
@@ -160,7 +162,7 @@ class KanbanColumnNotifier
     final adjustedNew = oldIndex < newIndex ? newIndex - 1 : newIndex;
     final item = items[oldIndex];
     final order = _order ??= _ColumnOrder([for (final item in items) item.id]);
-    final step = (itemId: item.id, index: adjustedNew);
+    final step = _Step(item.id, adjustedNew);
     final isWanted = _startWork();
     final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
     final dataSource = ref.read(dataSourceProvider);
@@ -209,6 +211,15 @@ class KanbanColumnNotifier
   }
 }
 
+/// An item went to a place in its column, or, with no index, left it. Each is
+/// its own: the same item may go to the same place twice.
+class _Step {
+  _Step(this.itemId, this.index);
+
+  final String itemId;
+  final int? index;
+}
+
 /// The order of a column while places in it are being saved. One that is
 /// refused is taken out, and the order is what the rest come to.
 class _ColumnOrder {
@@ -217,16 +228,15 @@ class _ColumnOrder {
   /// The item ids before the first step.
   final List<String> _before;
 
-  /// What was done since, oldest first: an item went to a place, or, with no
-  /// index, left the column.
-  final steps = <({String itemId, int? index})>[];
+  /// What was done since, oldest first.
+  final steps = <_Step>[];
 
   /// How many places are being saved.
   int saving = 0;
 
   List<String> now() {
     final ids = [..._before];
-    for (final (:itemId, :index) in steps) {
+    for (final _Step(:itemId, :index) in steps) {
       if (!ids.remove(itemId) || index == null) continue;
       ids.insert(index < ids.length ? index : ids.length, itemId);
     }

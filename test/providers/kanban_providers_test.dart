@@ -89,6 +89,8 @@ void main() {
       // 1 to the end, then to the middle
       ([(0, 3, false), (2, 1, false)], null, ['1', '2', '3']),
       ([(0, 3, false), (2, 1, true)], null, ['2', '1', '3']),
+      // 1 to the end, 3 to the end, and 1 to the end again
+      ([(0, 3, true), (1, 3, true), (1, 3, false)], null, ['2', '1', '3']),
     ]) {
       for (final reversed in [false, if (drags.length > 1) true]) {
         test(
@@ -128,6 +130,24 @@ void main() {
       gate.completeError(StateError('no'));
       expect(await refused, isFalse);
       expect(ids(), ['2', '3']);
+    });
+
+    test('a place asked for during a load, and refused after, leaves the load '
+        'alone', () async {
+      final provider = kanbanItemsProvider(source.defaultListId);
+      notifier().removeItem('3');
+      final load = source.holdNext('loadItems');
+      container.invalidate(provider);
+      await settle();
+      expect(ids(), ['1', '2']);
+      final gate = source.holdNext('updateItemPosition');
+      final call = notifier().reorderItem(0, 2);
+      load.complete();
+      await settle();
+      expect(ids(), ['1', '2', '3']);
+      gate.completeError(StateError('no'));
+      expect(await call, isFalse);
+      expect(ids(), ['1', '2', '3']);
     });
 
     for (final loaded in [false, true]) {
