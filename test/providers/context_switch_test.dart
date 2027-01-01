@@ -217,6 +217,66 @@ void main() {
       expect(container.read(provider), same(after));
     });
 
+    test('a refresh under way at a switch leaves no spinner', () async {
+      final provider = kanbanItemsProvider(source.defaultListId);
+      container.listen(provider, (_, __) {});
+      await settle();
+      final gate = source.holdNext('loadItems');
+      final call = container.read(provider.notifier).refresh();
+      container.read(contextVersion.notifier).state++;
+      await settle();
+      expect(container.read(provider).isLoading, isFalse);
+      expect(container.read(provider).requireValue, isNotEmpty);
+      gate.complete();
+      await call;
+      expect(container.read(provider).isLoading, isFalse);
+    });
+
+    for (final how in ['refreshed', 'invalidated']) {
+      test('a column $how before the new lists are there waits for them',
+          () async {
+        final provider = kanbanItemsProvider('gone');
+        container.listen(provider, (_, __) {});
+        await settle();
+        final gate = source.holdNext('loadLists');
+        final before = source.calls('loadItems');
+        container.read(contextVersion.notifier).state++;
+        container.invalidate(listConfigsProvider);
+        await settle();
+        Future<void>? call;
+        how == 'refreshed'
+            ? call = container.read(provider.notifier).refresh()
+            : container.invalidate(provider);
+        await settle();
+        expect(container.read(provider).isLoading, isTrue);
+        gate.complete();
+        await call;
+        await settle();
+        expect(container.read(provider).requireValue, isEmpty);
+        expect(container.read(provider).isLoading, isFalse);
+        expect(source.calls('loadItems'), before);
+      });
+    }
+
+    test('a column waits for lists that fail, and loads when they come',
+        () async {
+      final provider = kanbanItemsProvider(source.defaultListId);
+      container.listen(provider, (_, __) {});
+      await settle();
+      final before = source.calls('loadItems');
+      final gate = source.holdNext('loadLists');
+      container.read(contextVersion.notifier).state++;
+      await settle();
+      gate.completeError(StateError('refused'));
+      await settle();
+      expect(container.read(provider).isLoading, isTrue);
+      expect(container.read(provider).value, isEmpty);
+      expect(source.calls('loadItems'), before);
+      await container.read(listConfigsProvider.notifier).refresh();
+      await settle();
+      expect(container.read(provider).requireValue, isNotEmpty);
+    });
+
     test('a refresh called on a column that is gone caches nothing', () async {
       final provider = kanbanItemsProvider(source.defaultListId);
       final column = container.listen(provider, (_, __) {});
@@ -288,6 +348,52 @@ void main() {
         expect(contexts.requests, everyElement(isIn(contexts.listIds)));
       });
 
+      for (final readAtOnce in [false, true]) {
+        testWidgets(
+            'a switch that the board stays through, with $ids'
+            '${readAtOnce ? ', and its lists read at once' : ''}',
+            (tester) async {
+          final (contexts, container, widgetRef) = await showBoard(tester);
+          final oldId = contexts.defaultListId;
+          final old =
+              container.listen(kanbanItemsProvider(oldId), (_, __) {});
+          final shown = <String>{};
+          await contexts.switchContext('b');
+          contexts.requests.clear();
+          resetContextState(widgetRef, defaultListId: contexts.defaultListId);
+          // The lists are there before the next frame, so the board never goes.
+          if (readAtOnce) {
+            container.read(listConfigsProvider);
+            await tester.idle();
+          }
+          for (var i = 0; i < 10; i++) {
+            await tester.pump();
+            if (readAtOnce) expect(find.byType(KanbanBoard), findsOneWidget);
+            for (final text in tester.widgetList<Text>(find.byType(Text))) {
+              shown.add(text.data ?? '');
+            }
+          }
+          await tester.pumpAndSettle();
+          expect(shown, isNot(contains('Item of a')));
+          expect(find.text('Item of b'), findsNWidgets(2));
+          expect(contexts.requests, isNotEmpty);
+          expect(contexts.requests, everyElement(isIn(contexts.listIds)));
+          expect(container.read(itemCacheProvider).keys, ['item-b']);
+          // One that something else keeps
+          expect(old.read().requireValue, hasLength(sharedIds ? 1 : 0));
+
+          // Nor does a later load of it ask for a list that is not there.
+          contexts.requests.clear();
+          final provider = kanbanItemsProvider(oldId);
+          container.invalidate(provider);
+          await tester.pumpAndSettle();
+          await container.read(provider.notifier).refresh();
+          await tester.pumpAndSettle();
+          expect(old.read().requireValue, hasLength(sharedIds ? 1 : 0));
+          expect(contexts.requests, hasLength(sharedIds ? 2 : 0));
+        });
+      }
+
       testWidgets('a move that finishes after a switch, with $ids',
           (tester) async {
         final (contexts, container, widgetRef) = await showBoard(tester);
@@ -303,9 +409,11 @@ void main() {
         // It returns before the board has left the screen.
         gate.complete();
         await tester.idle();
-        expect(container.read(kanbanItemsProvider(from)).requireValue,
-            hasLength(1));
+        final column = container.read(kanbanItemsProvider(from));
+        expect(column.isLoading, isTrue);
+        expect(column.value, isEmpty);
         await tester.pumpAndSettle();
+        expect(find.text('Item of b'), findsNWidgets(2));
         expect(contexts.requests, everyElement(isIn(contexts.listIds)));
         expect(find.text('Undo'), findsNothing);
       });

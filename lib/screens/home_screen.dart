@@ -853,6 +853,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     );
                   }
                   return StatusCardListExample(
+                    // New cards in a new context: one that waits for an answer,
+                    // such as to a delete, must not act in it.
+                    key: ValueKey(ref.watch(contextVersion)),
                     items: currentItems,
                     listConfig: currentConfig,
                     onStatusChanged:

@@ -90,6 +90,7 @@ class KanbanBoard extends ConsumerWidget {
     final item = cache[itemId];
     final itemTitle = item?.title ?? 'Item';
 
+    final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
     // Permanent delete is the one move that can't be recovered from the UI —
     // confirm before acting (nothing has been removed yet at this point).
     final preTarget =
@@ -98,10 +99,10 @@ class KanbanBoard extends ConsumerWidget {
             .firstOrNull;
     if (preTarget != null && preTarget.isPermanentDelete) {
       final confirmed = await confirmPermanentDelete(context, itemTitle);
-      if (!context.mounted || !confirmed) return;
+      // The board may stay on screen through a context switch.
+      if (!context.mounted || !confirmed || switched()) return;
     }
 
-    final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
     final actions = ref.read(actionsProvider);
     bool success;
     try {

@@ -94,6 +94,34 @@ void main() {
           switched ? contains('1') : isNot(contains('1')));
     });
 
+    if (switched) {
+      testWidgets('a related item that is not found $when is still looked for',
+          (tester) async {
+        final gate = source.holdNext('findListContainingItem');
+        await show(
+          tester,
+          settle: false,
+          const Scaffold(
+            body: RelatedItemsSection(relatedNotices: [
+              {'id': '1', 'title': 'Task 1'},
+            ]),
+          ),
+        );
+        final again = source.holdNext('findListContainingItem');
+        switchContext();
+        for (var i = 0; i < 3; i++) {
+          await tester.pump();
+        }
+        gate.completeError(StateError('refused'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        again.complete();
+        await tester.pumpAndSettle();
+        expect(find.byType(TextButton), findsOneWidget);
+      });
+    }
+
     testWidgets('a related item that is found $when', (tester) async {
       final gate = source.holdNext('findListContainingItem');
       // One frame: the section shows a spinner until the item is found.
@@ -107,6 +135,7 @@ void main() {
         ),
       );
       expect(source.calls('findListContainingItem'), 1);
+      final again = switched ? source.holdNext('findListContainingItem') : null;
       if (switched) switchContext();
       // The list configs arrive, and the section is drawn as still looking.
       for (var i = 0; i < 3; i++) {
@@ -119,8 +148,41 @@ void main() {
       await tester.pump();
       expect(container.read(itemToListIndexProvider),
           switched ? isEmpty : {'1': source.defaultListId});
+      expect(find.byType(CircularProgressIndicator),
+          switched ? findsOneWidget : findsNothing);
+
+      // The new context is asked too, and its answer is the one kept.
+      expect(source.calls('findListContainingItem'), switched ? 2 : 1);
+      again?.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(container.read(itemToListIndexProvider),
+          {'1': source.defaultListId});
       expect(find.byType(CircularProgressIndicator), findsNothing);
     });
+
+    if (switched) {
+      testWidgets('a related item found before a switch is looked for again',
+          (tester) async {
+        const section = Scaffold(
+          body: RelatedItemsSection(relatedNotices: [
+            {'id': '1', 'title': 'Task 1'},
+          ]),
+        );
+        await show(tester, section);
+        expect(find.byType(TextButton), findsOneWidget);
+        final again = source.holdNext('findListContainingItem');
+        switchContext();
+        await tester.pump();
+        await tester.pump();
+        expect(source.calls('findListContainingItem'), 2);
+        expect(find.byType(TextButton), findsNothing);
+        again.completeError(StateError('not found'));
+        await tester.pumpAndSettle();
+        expect(find.byType(TextButton), findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+      });
+    }
 
     testWidgets('a reorder that is saved $when', (tester) async {
       await show(tester, const HomeScreen());

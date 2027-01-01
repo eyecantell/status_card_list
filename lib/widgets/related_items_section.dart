@@ -69,34 +69,47 @@ class _RelatedItemsSectionState extends ConsumerState<RelatedItemsSection> {
   Future<void> _resolveItem(String itemId) async {
     if (_resolving.contains(itemId)) return;
     _resolving.add(itemId);
+    final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
 
     try {
       final ds = ref.read(dataSourceProvider);
-      final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
       final listId = await ds.findListContainingItem(itemId);
-      if (mounted) {
+      if (mounted && !switched()) {
         setState(() {
           _resolvedListIds[itemId] = listId ?? '';
         });
         // Also update the shared index so other widgets benefit
-        if (listId != null && listId.isNotEmpty && !switched()) {
+        if (listId != null && listId.isNotEmpty) {
           ref.read(itemToListIndexProvider.notifier).update((state) =>
               {...state, itemId: listId});
         }
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && !switched()) {
         setState(() {
           _resolvedListIds[itemId] = '';
         });
       }
     } finally {
-      _resolving.remove(itemId);
+      if (!switched()) _resolving.remove(itemId);
     }
+  }
+
+  /// What was found, and what is looked for, is of the old context.
+  void _startAgain() {
+    setState(() {
+      _resolvedListIds.clear();
+      _resolving.clear();
+    });
+    // After the frame: a section that leaves with the old context asks nothing.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _resolveUnknownItems();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(contextVersion, (_, __) => _startAgain());
     if (widget.relatedNotices.isEmpty) return const SizedBox.shrink();
 
     final itemToList = ref.watch(itemToListIndexProvider);

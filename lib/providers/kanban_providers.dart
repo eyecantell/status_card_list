@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/item.dart';
 import '../models/list_config.dart';
@@ -17,6 +19,10 @@ final kanbanColumnsProvider = Provider<List<ListConfig>>((ref) {
 });
 
 /// Per-column items provider, keyed by list ID. AutoDispose ensures cleanup.
+///
+/// A column that is still in use after a context switch drops its items, and
+/// loads again once the new context's lists are there, if its list is one of
+/// them. If it is not, the column is empty and nothing is asked for it.
 final kanbanItemsProvider = AutoDisposeAsyncNotifierProvider.family<
     KanbanColumnNotifier, List<Item>, String>(
   KanbanColumnNotifier.new,
@@ -28,12 +34,16 @@ class KanbanColumnNotifier
   /// notifier object itself outlives an invalidation.
   Object? _currentBuild;
 
+  /// The [contextVersion] of the first build.
+  int? _firstVersion;
+
+  /// The [contextVersion] of the last build.
+  int? _version;
+
   /// Returns a check for work that waits: whether its result is still wanted.
   /// It is not once this column was disposed or rebuilt, or the context was
-  /// switched. The version covers the moment between a switch and the board
-  /// leaving the screen. (Invalidating the columns on a switch would not do:
-  /// one still on screen would ask the new context for the old one's list.)
-  /// A column that never leaves the screen is not loaded again (TD-006).
+  /// switched. The version covers the moment between a switch and the build
+  /// that follows it.
   bool Function() _startWork() {
     final build = _currentBuild;
     final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
@@ -44,7 +54,47 @@ class KanbanColumnNotifier
   Future<List<Item>> build(String arg) async {
     _currentBuild = Object();
     ref.onDispose(() => _currentBuild = null);
+    final version = ref.watch(contextVersion);
+    _firstVersion ??= version;
+    final switched = _version != null && _version != version;
+    _version = version;
+    // A loading state keeps the value before it: first let go of the old
+    // context's items.
+    if (switched) {
+      state = const AsyncValue.data([]);
+      state = const AsyncValue.loading();
+    }
+    return _loadIfListed();
+  }
+
+  /// Loads the items. Since a switch the list may be one of the old context's,
+  /// on a board about to go: then only if the new context has it.
+  Future<List<Item>> _loadIfListed() async {
+    if (_version != _firstVersion) {
+      final build = _currentBuild;
+      final lists = await _lists();
+      if (build == null ||
+          _currentBuild != build ||
+          !lists.any((list) => list.uuid == arg)) {
+        return const [];
+      }
+    }
     return _load();
+  }
+
+  /// The lists, once they have loaded; none if this build is disposed first.
+  Future<List<ListConfig>> _lists() async {
+    if (_currentBuild == null) return const [];
+    final loaded = Completer<List<ListConfig>>();
+    ref.listen(listConfigsProvider, fireImmediately: true, (_, lists) {
+      if (lists.hasValue && !loaded.isCompleted) {
+        loaded.complete(lists.requireValue);
+      }
+    });
+    ref.onDispose(() {
+      if (!loaded.isCompleted) loaded.complete(const []);
+    });
+    return loaded.future;
   }
 
   Future<List<Item>> _load() async {
@@ -130,7 +180,7 @@ class KanbanColumnNotifier
   Future<void> refresh() async {
     state = const AsyncValue.loading();
     final isWanted = _startWork();
-    final loaded = await AsyncValue.guard(() => _load());
+    final loaded = await AsyncValue.guard(_loadIfListed);
     if (!isWanted()) return;
     state = loaded;
   }
