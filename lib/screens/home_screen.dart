@@ -361,6 +361,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.read(itemsProvider.notifier).refresh();
   }
 
+  /// The drawer of a screen that has no lists to show.
+  Widget _drawerWithoutLists({VoidCallback? onCreateList}) => DrawerMenu(
+    listConfigs: const [],
+    currentListUuid: '',
+    onListSelected: (_) {},
+    drawerItems: widget.cardListConfig?.drawerItems,
+    drawerHeader: widget.cardListConfig?.drawerHeader,
+    onContextChanged: widget.cardListConfig?.onContextChanged,
+    onCreateList: onCreateList,
+  );
+
   @override
   Widget build(BuildContext context) {
     final currentConfig = ref.watch(currentListConfigProvider);
@@ -398,6 +409,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       final listConfigsState = ref.watch(listConfigsProvider);
       if (listConfigsState.hasError) {
         return Scaffold(
+          // The way to another context. No new list here: it would not show.
+          drawer: _drawerWithoutLists(),
+          appBar: AppBar(),
           body: Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(16),
@@ -432,13 +446,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       // Loaded successfully but no lists exist for this context
       if (allConfigs.isEmpty && listConfigsState.hasValue) {
         return Scaffold(
-          drawer: DrawerMenu(
-            listConfigs: const [],
-            currentListUuid: '',
-            onListSelected: (_) {},
-            drawerItems: widget.cardListConfig?.drawerItems,
-            drawerHeader: widget.cardListConfig?.drawerHeader,
-            onContextChanged: widget.cardListConfig?.onContextChanged,
+          drawer: _drawerWithoutLists(
             onCreateList: widget.cardListConfig?.onCreateList,
           ),
           appBar: AppBar(title: const Text('No Lists')),
