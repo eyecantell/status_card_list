@@ -94,6 +94,34 @@ void main() {
           switched ? contains('1') : isNot(contains('1')));
     });
 
+    if (switched) {
+      testWidgets('a related item that is not found $when is still looked for',
+          (tester) async {
+        final gate = source.holdNext('findListContainingItem');
+        await show(
+          tester,
+          settle: false,
+          const Scaffold(
+            body: RelatedItemsSection(relatedNotices: [
+              {'id': '1', 'title': 'Task 1'},
+            ]),
+          ),
+        );
+        final again = source.holdNext('findListContainingItem');
+        switchContext();
+        for (var i = 0; i < 3; i++) {
+          await tester.pump();
+        }
+        gate.completeError(StateError('refused'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        again.complete();
+        await tester.pumpAndSettle();
+        expect(find.byType(TextButton), findsOneWidget);
+      });
+    }
+
     testWidgets('a related item that is found $when', (tester) async {
       final gate = source.holdNext('findListContainingItem');
       // One frame: the section shows a spinner until the item is found.

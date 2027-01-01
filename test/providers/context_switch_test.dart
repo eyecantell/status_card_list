@@ -232,6 +232,32 @@ void main() {
       expect(container.read(provider).isLoading, isFalse);
     });
 
+    for (final how in ['refreshed', 'invalidated']) {
+      test('a column $how before the new lists are there waits for them',
+          () async {
+        final provider = kanbanItemsProvider('gone');
+        container.listen(provider, (_, __) {});
+        await settle();
+        final gate = source.holdNext('loadLists');
+        final before = source.calls('loadItems');
+        container.read(contextVersion.notifier).state++;
+        container.invalidate(listConfigsProvider);
+        await settle();
+        Future<void>? call;
+        how == 'refreshed'
+            ? call = container.read(provider.notifier).refresh()
+            : container.invalidate(provider);
+        await settle();
+        expect(container.read(provider).isLoading, isTrue);
+        gate.complete();
+        await call;
+        await settle();
+        expect(container.read(provider).requireValue, isEmpty);
+        expect(container.read(provider).isLoading, isFalse);
+        expect(source.calls('loadItems'), before);
+      });
+    }
+
     test('a column waits for lists that fail, and loads when they come',
         () async {
       final provider = kanbanItemsProvider(source.defaultListId);
@@ -328,8 +354,9 @@ void main() {
             '${readAtOnce ? ', and its lists read at once' : ''}',
             (tester) async {
           final (contexts, container, widgetRef) = await showBoard(tester);
-          final old = container.listen(
-              kanbanItemsProvider(contexts.defaultListId), (_, __) {});
+          final oldId = contexts.defaultListId;
+          final old =
+              container.listen(kanbanItemsProvider(oldId), (_, __) {});
           final shown = <String>{};
           await contexts.switchContext('b');
           contexts.requests.clear();
@@ -354,6 +381,16 @@ void main() {
           expect(container.read(itemCacheProvider).keys, ['item-b']);
           // One that something else keeps
           expect(old.read().requireValue, hasLength(sharedIds ? 1 : 0));
+
+          // Nor does a later load of it ask for a list that is not there.
+          contexts.requests.clear();
+          final provider = kanbanItemsProvider(oldId);
+          container.invalidate(provider);
+          await tester.pumpAndSettle();
+          await container.read(provider.notifier).refresh();
+          await tester.pumpAndSettle();
+          expect(old.read().requireValue, hasLength(sharedIds ? 1 : 0));
+          expect(contexts.requests, hasLength(sharedIds ? 2 : 0));
         });
       }
 

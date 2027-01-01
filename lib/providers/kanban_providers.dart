@@ -34,6 +34,9 @@ class KanbanColumnNotifier
   /// notifier object itself outlives an invalidation.
   Object? _currentBuild;
 
+  /// The [contextVersion] of the first build.
+  int? _firstVersion;
+
   /// The [contextVersion] of the last build.
   int? _version;
 
@@ -49,27 +52,39 @@ class KanbanColumnNotifier
 
   @override
   Future<List<Item>> build(String arg) async {
-    final build = _currentBuild = Object();
+    _currentBuild = Object();
     ref.onDispose(() => _currentBuild = null);
     final version = ref.watch(contextVersion);
+    _firstVersion ??= version;
     final switched = _version != null && _version != version;
     _version = version;
-    if (!switched) return _load();
-
     // A loading state keeps the value before it: first let go of the old
     // context's items.
-    state = const AsyncValue.data([]);
-    state = const AsyncValue.loading();
-    // The list may be one of the old context's, on a board about to go.
-    final lists = await _lists();
-    if (_currentBuild != build || !lists.any((list) => list.uuid == arg)) {
-      return const [];
+    if (switched) {
+      state = const AsyncValue.data([]);
+      state = const AsyncValue.loading();
+    }
+    return _loadIfListed();
+  }
+
+  /// Loads the items. Since a switch the list may be one of the old context's,
+  /// on a board about to go: then only if the new context has it.
+  Future<List<Item>> _loadIfListed() async {
+    if (_version != _firstVersion) {
+      final build = _currentBuild;
+      final lists = await _lists();
+      if (build == null ||
+          _currentBuild != build ||
+          !lists.any((list) => list.uuid == arg)) {
+        return const [];
+      }
     }
     return _load();
   }
 
   /// The lists, once they have loaded; none if this build is disposed first.
-  Future<List<ListConfig>> _lists() {
+  Future<List<ListConfig>> _lists() async {
+    if (_currentBuild == null) return const [];
     final loaded = Completer<List<ListConfig>>();
     ref.listen(listConfigsProvider, fireImmediately: true, (_, lists) {
       if (lists.hasValue && !loaded.isCompleted) {
@@ -165,7 +180,7 @@ class KanbanColumnNotifier
   Future<void> refresh() async {
     state = const AsyncValue.loading();
     final isWanted = _startWork();
-    final loaded = await AsyncValue.guard(() => _load());
+    final loaded = await AsyncValue.guard(_loadIfListed);
     if (!isWanted()) return;
     state = loaded;
   }

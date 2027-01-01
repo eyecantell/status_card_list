@@ -11,6 +11,7 @@ import 'package:status_card_list/providers/kanban_providers.dart';
 import 'package:status_card_list/providers/lists_provider.dart';
 import 'package:status_card_list/providers/view_mode_provider.dart';
 import 'package:status_card_list/screens/home_screen.dart';
+import 'package:status_card_list/status_card.dart';
 import 'package:status_card_list/status_card_list.dart';
 import 'package:status_card_list/widgets/kanban_board.dart';
 import 'package:status_card_list/widgets/kanban_card.dart';
@@ -330,6 +331,33 @@ void main() {
     expect(source.calls('moveItem'), 1);
   });
 
+  testWidgets('a delete in the list confirmed after a switch is not made',
+      (tester) async {
+    source = _WithDeleteList(await SharedPreferences.getInstance());
+    await source.initialize();
+    container = ProviderContainer(
+      overrides: [dataSourceProvider.overrideWithValue(source)],
+    );
+    addTearDown(container.dispose);
+    await show(tester, 'list');
+    for (final switched in [true, false]) {
+      await tester.drag(find.byType(StatusCard).first, const Offset(600, 0));
+      await tester.pumpAndSettle();
+      if (switched) {
+        resetContextState(ref, defaultListId: source.defaultListId);
+        // All is there before the next frame, so the list never goes.
+        container.read(listConfigsProvider);
+        container.read(itemsProvider);
+        await tester.idle();
+        await tester.pump();
+        expect(find.byType(StatusCardList), findsOneWidget);
+      }
+      await tester.tap(find.text('Permanently delete'));
+      await tester.pumpAndSettle();
+      expect(source.calls('moveItem'), switched ? 0 : 1);
+    }
+  });
+
   testWidgets('a new message takes the place of the last', (tester) async {
     await show(tester, 'kanban');
     move(tester, 'kanban');
@@ -419,7 +447,8 @@ class _WithDeleteList extends GatedDataSource {
 
   @override
   Future<List<ListConfig>> loadLists() async => [
-        ...await super.loadLists(),
+        for (final list in await super.loadLists())
+          list.copyWith(swipeActions: {'right': 'x-deleted'}),
         const ListConfig(
           uuid: 'x-deleted',
           name: 'Deleted',
