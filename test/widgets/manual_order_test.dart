@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -193,17 +194,45 @@ void main() {
     });
   }
 
-  testWidgets('a card keeps its place, size and state as the order changes',
+  for (final toManual in [true, false]) {
+    testWidgets(
+        'a tooltip that shows as the order becomes '
+        '${toManual ? 'manual' : 'another'} breaks nothing', (tester) async {
+      await show(tester, sortMode: toManual ? 'dateAscending' : 'manual');
+      final gate = source.holdNext(toManual ? 'loadItems' : 'updateListFields');
+      await sortBy(tester, toManual ? 'Manual' : 'Date Ascending');
+      final button = find.descendant(
+        of: find.byType(StatusCard).first,
+        matching: find.byType(IconButton),
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(button.first));
+      await tester.pump(const Duration(seconds: 1));
+      final tip = tester.widget<IconButton>(button.first).tooltip!;
+      expect(find.text(tip), findsOneWidget);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.widget<StatusCardList>(find.byType(StatusCardList)).canReorder,
+        toManual,
+      );
+      expect(shown(tester), toManual ? ['3', '1', '2'] : ['1', '2', '3']);
+    });
+  }
+
+  testWidgets('a card keeps its place and size as the order changes',
       (tester) async {
     // The same order both ways, so that each card can be compared
     await show(tester, sortMode: 'manual');
     await dragFirstToEnd(tester);
-    Map<String, (Rect, State)> cards() => {
-          for (final element in find.byType(StatusCard).evaluate())
-            (element.widget as StatusCard).item.id: (
-              tester.getRect(find.byWidget(element.widget)),
-              (element as StatefulElement).state,
-            ),
+    Map<String, Rect> cards() => {
+          for (final card in tester.widgetList<StatusCard>(
+            find.byType(StatusCard),
+          ))
+            card.item.id: tester.getRect(find.byWidget(card)),
         };
     final before = cards();
     expect(before, hasLength(3));

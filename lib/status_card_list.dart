@@ -64,27 +64,10 @@ class StatusCardList extends StatefulWidget {
   State<StatusCardList> createState() => _StatusCardListState();
 }
 
-/// Keeps a card's state, such as a swipe under way, when the list begins or
-/// stops letting cards be moved.
-class _CardKey extends GlobalKey {
-  const _CardKey(this.list, this.itemId) : super.constructor();
-
-  final State list;
-  final String itemId;
-
-  @override
-  bool operator ==(Object other) =>
-      other is _CardKey && identical(other.list, list) && other.itemId == itemId;
-
-  @override
-  int get hashCode => Object.hash(identityHashCode(list), itemId);
-}
-
 class _StatusCardListState extends State<StatusCardList> {
   Widget _buildCard(int index) {
     final item = widget.items[index];
     final card = StatusCard(
-      key: _CardKey(this, item.id),
       item: item,
       index: index,
       statusIcons: widget.statusIcons,
@@ -113,7 +96,9 @@ class _StatusCardListState extends State<StatusCardList> {
   }
 
   /// The cards where none can be moved. Not a [ReorderableListView] that
-  /// ignores drags: that still offers a screen reader to move each card.
+  /// ignores drags: that still offers a screen reader to move each card. The
+  /// cards start afresh when this changes: moved into the other list by a global
+  /// key, one whose tooltip shows breaks the layout.
   Widget _buildFixedCards() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [

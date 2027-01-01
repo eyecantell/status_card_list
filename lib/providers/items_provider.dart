@@ -91,8 +91,8 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   /// The list whose items are held, and the sort order they came in.
   (String, String)? _held;
 
-  /// Whether the items held are those of [listId] in its manual order. Only
-  /// then is an item's index here its place in that order.
+  /// Whether the items held were loaded for [listId] in its manual order. In
+  /// any other an item's index here says nothing of its place in that order.
   bool holdsManualOrderOf(String listId) =>
       _held == (listId, SortOption.manual.id);
 
