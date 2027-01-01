@@ -146,9 +146,11 @@ class KanbanColumnNotifier
         current.where((item) => item.id != itemId).toList());
   }
 
-  Future<void> reorderItem(int oldIndex, int newIndex) async {
+  /// Moves an item to another place in this column. Returns false when that was
+  /// not saved; the item is then back where it was.
+  Future<bool> reorderItem(int oldIndex, int newIndex) async {
     final items = state.valueOrNull ?? [];
-    if (oldIndex >= items.length) return;
+    if (oldIndex >= items.length) return true;
 
     final adjustedNew = oldIndex < newIndex ? newIndex - 1 : newIndex;
 
@@ -162,19 +164,30 @@ class KanbanColumnNotifier
     final listId = arg;
     final dataSource = ref.read(dataSourceProvider);
     final isWanted = _startWork();
+    final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
     try {
       await dataSource.updateItemPosition(
         listId: listId,
         itemId: item.id,
         newPosition: adjustedNew,
       );
-      // Invalidate list view cache so it picks up new positions
-      ref.invalidate(itemsProvider);
     } catch (_) {
-      // Revert on failure
-      if (!isWanted()) return;
-      state = AsyncValue.data(items);
+      if (isWanted()) _putBack(item, oldIndex);
+      return false;
     }
+    // Invalidate list view cache so it picks up new positions
+    if (!switched()) ref.invalidate(itemsProvider);
+    return true;
+  }
+
+  /// Puts [item] at [index] again, unless it has left the column since. Other
+  /// changes made meanwhile stay.
+  void _putBack(Item item, int index) {
+    final items = state.valueOrNull ?? [];
+    if (!items.any((other) => other.id == item.id)) return;
+    final others = items.where((other) => other.id != item.id).toList();
+    others.insert(index < others.length ? index : others.length, item);
+    state = AsyncValue.data(others);
   }
 
   Future<void> refresh() async {

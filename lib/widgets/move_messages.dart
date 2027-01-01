@@ -121,6 +121,16 @@ void showSaveFailedMessage(
   );
 }
 
+/// Says that a card's new place in its list was not saved.
+void showOrderNotSavedMessage(
+  ScaffoldMessengerState messenger, {
+  required bool switched,
+}) => showSaveFailedMessage(
+  messenger,
+  'the order of the cards',
+  switched: switched,
+);
+
 /// Says that an item cannot be opened, where its list is not one to show.
 void showNotAvailableMessage(ScaffoldMessengerState messenger) {
   _show(

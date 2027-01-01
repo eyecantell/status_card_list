@@ -64,7 +64,7 @@ void main() {
       container.listen(itemsProvider, (_, __) {});
       await settle();
       final before = source.calls('loadItems');
-      await notifier().reorderItem(0, 3);
+      expect(await notifier().reorderItem(0, 3), isTrue);
       await settle();
       expect(ids(), ['2', '3', '1']);
       expect(source.calls('loadItems'), before + 1);
@@ -72,8 +72,24 @@ void main() {
 
     test('a reorder that is refused is put back', () async {
       source.holdNext('updateItemPosition').completeError(StateError('no'));
-      await notifier().reorderItem(0, 3);
+      expect(await notifier().reorderItem(0, 3), isFalse);
       expect(ids(), ['1', '2', '3']);
+    });
+
+    test('a reorder that is refused leaves other changes as they are',
+        () async {
+      for (final (leaves, left) in [
+        ('1', ['2', '3']),
+        ('3', ['1', '2']),
+      ]) {
+        await notifier().refresh();
+        final gate = source.holdNext('updateItemPosition');
+        final call = notifier().reorderItem(0, 3);
+        notifier().removeItem(leaves);
+        gate.completeError(StateError('no'));
+        expect(await call, isFalse);
+        expect(ids(), left);
+      }
     });
   });
 
