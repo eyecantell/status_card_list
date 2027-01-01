@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +10,7 @@ import 'package:status_card_list/data_source/multi_context_data_source.dart';
 import 'package:status_card_list/models/list_config.dart';
 import 'package:status_card_list/providers/context_provider.dart';
 import 'package:status_card_list/providers/data_source_provider.dart';
+import 'package:status_card_list/providers/items_provider.dart';
 import 'package:status_card_list/providers/lists_provider.dart';
 import 'package:status_card_list/screens/home_screen.dart';
 import 'package:status_card_list/status_card.dart';
@@ -109,6 +112,52 @@ void main() {
     expect(find.byTooltip('Switch company'), findsOneWidget);
   });
 
+  for (final height in [600.0, 120.0]) {
+    testWidgets('Retry can be reached under a long error, $height high',
+        (tester) async {
+      tester.view.physicalSize = Size(800, height);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      source
+        ..message = List.filled(60, '<p>Bad gateway, said at length</p>').join('\n')
+        ..failing.add('lists');
+      await show(tester);
+      source.failing.clear();
+      await tester.ensureVisible(find.text('Retry'));
+      await tester.pumpAndSettle();
+      if (height == 600) {
+        expect(tester.getSize(find.textContaining('Bad gateway')).height,
+            lessThan(height / 4));
+      }
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(failed, findsNothing);
+    });
+  }
+
+  testWidgets('Retry while a next page loads brings the cards back',
+      (tester) async {
+    final nextPage = source.nextPage = Completer<void>();
+    await show(tester);
+    container.read(itemsProvider.notifier).loadMore();
+    await tester.pump();
+    expect(container.read(itemsLoadingMoreProvider), isTrue);
+    source.failing.add('save');
+    await container
+        .read(listConfigsProvider.notifier)
+        .setSortMode(source.defaultListId, 'manual');
+    await tester.pumpAndSettle();
+    expect(failed, findsOneWidget);
+
+    source.nextPage = null;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.byType(StatusCard), findsWidgets);
+    nextPage.complete();
+    await tester.pumpAndSettle();
+    expect(container.read(itemsProvider).requireValue, hasLength(3));
+  });
+
   testWidgets('a context switch leads out of the failed screen',
       (tester) async {
     source.failing.add('lists');
@@ -148,8 +197,14 @@ class _FailingDataSource extends InMemoryDataSource
   final failing = <String>{};
   String? lastSortMode;
 
+  /// What a failure says.
+  String? message;
+
+  /// Holds the next pages back, of which there is one more when set.
+  Completer<void>? nextPage;
+
   void _check(String what) {
-    if (failing.contains(what)) throw StateError('no $what');
+    if (failing.contains(what)) throw StateError(message ?? 'no $what');
   }
 
   @override
@@ -171,7 +226,13 @@ class _FailingDataSource extends InMemoryDataSource
   }) async {
     lastSortMode = sortMode;
     _check('items');
-    return super.loadItems(listId: listId, sortMode: sortMode);
+    if (offset > 0) await nextPage?.future;
+    final page = await super.loadItems(listId: listId, sortMode: sortMode);
+    return ItemsPage(
+      items: page.items,
+      totalCount: page.totalCount,
+      hasMore: nextPage != null && offset == 0,
+    );
   }
 
   @override

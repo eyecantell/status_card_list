@@ -115,6 +115,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// Loads all that the screen needs again: what stopped the lists may have
   /// stopped the rest, and the cards wait for the lists to know their order.
   void _retryFromStart() {
+    // A next page under way leaves this true, and the new notifier may not
+    // write to it while it is created (TD-011).
+    ref.read(itemsLoadingMoreProvider.notifier).state = false;
     ref.invalidate(listConfigsProvider);
     ref.invalidate(itemsProvider);
     ref.invalidate(listCountsProvider);
@@ -352,25 +355,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (listConfigsState.hasError) {
         return Scaffold(
           body: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Failed to load lists',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '${listConfigsState.error}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 16),
-                ElevatedButton.icon(
-                  onPressed: _retryFromStart,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Retry'),
-                ),
-              ],
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Failed to load lists',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  // The error may hold a whole page that the server sent.
+                  Text(
+                    '${listConfigsState.error}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                    textAlign: TextAlign.center,
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    onPressed: _retryFromStart,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Retry'),
+                  ),
+                ],
+              ),
             ),
           ),
         );
