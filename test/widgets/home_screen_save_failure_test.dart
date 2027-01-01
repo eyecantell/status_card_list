@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:status_card_list/models/card_list_config.dart';
 import 'package:status_card_list/providers/context_provider.dart';
 import 'package:status_card_list/providers/data_source_provider.dart';
 import 'package:status_card_list/providers/lists_provider.dart';
@@ -15,8 +16,10 @@ void main() {
   late GatedDataSource source;
   late ProviderContainer container;
   late WidgetRef ref;
+  final deleted = <String>[];
 
   setUp(() async {
+    deleted.clear();
     source = await GatedDataSource.create();
     container = ProviderContainer(
       overrides: [dataSourceProvider.overrideWithValue(source)],
@@ -30,7 +33,14 @@ void main() {
       child: Consumer(builder: (_, widgetRef, __) {
         ref = widgetRef;
         return MaterialApp(
-          home: withScreen ? const HomeScreen() : const Scaffold(),
+          home: withScreen
+              ? HomeScreen(
+                  cardListConfig: CardListConfig(
+                    isListDeletable: (_) => true,
+                    onDeleteList: deleted.add,
+                  ),
+                )
+              : const Scaffold(),
         );
       }),
     ));
@@ -113,6 +123,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(source.calls('updateList'), 0);
     expect(find.text("Couldn't save the settings of Review of the lists you left."),
+        findsOneWidget);
+  });
+
+  for (final switched in [false, true]) {
+    testWidgets(
+        'a list is ${switched ? 'not ' : ''}deleted '
+        '${switched ? 'after' : 'without'} a context switch', (tester) async {
+      await show(tester);
+      await openSettings(tester);
+      if (switched) switchContext();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete List'));
+      await tester.pumpAndSettle();
+      expect(deleted, switched ? isEmpty : [source.defaultListId]);
+      expect(find.text("Couldn't delete Review of the lists you left."),
+          switched ? findsOneWidget : findsNothing);
+    });
+  }
+
+  testWidgets('a drag whose sort order is refused after a context switch '
+      'names the old lists', (tester) async {
+    await show(tester);
+    final gate = source.holdNext('updateListFields');
+    await drag(tester);
+    switchContext();
+    await tester.pumpAndSettle();
+    gate.completeError(StateError('refused'));
+    await tester.pumpAndSettle();
+    expect(find.text("Couldn't save the sort order of the lists you left."),
         findsOneWidget);
   });
 

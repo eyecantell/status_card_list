@@ -253,7 +253,23 @@ void main() {
           await notifier().setSortMode(source.defaultListId, 'title'), isTrue);
     });
 
-    test('saves that overlap keep what each changed', () async {
+    test('a save that ends while the lists load does not show them as empty',
+        () async {
+      final lists = container.read(listConfigsProvider).requireValue;
+      final save = source.holdNext('updateList');
+      final saved = notifier().updateConfig(lists.first);
+      final load = source.holdNext('loadLists');
+      final loaded = notifier().refresh();
+      save.complete();
+      expect(await saved, isTrue);
+      expect(container.read(listConfigsProvider).hasValue, isFalse);
+      load.complete();
+      await loaded;
+      expect(container.read(listConfigsProvider).requireValue,
+          hasLength(lists.length));
+    });
+
+    test('saves of different lists that overlap keep what each changed', () async {
       final lists = container.read(listConfigsProvider).requireValue;
       final sort = source.holdNext('updateListFields');
       final sorted = notifier().setSortMode(lists.first.uuid, 'title');

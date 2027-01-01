@@ -289,8 +289,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             isDeletable: isDeletable,
             onDelete:
                 isDeletable
-                    ? () =>
-                        widget.cardListConfig?.onDeleteList?.call(config.uuid)
+                    ? () {
+                      // As for a save below
+                      if (switched()) {
+                        showSaveFailedMessage(
+                          messenger,
+                          config.name,
+                          switched: true,
+                          verb: 'delete',
+                        );
+                        return;
+                      }
+                      widget.cardListConfig?.onDeleteList?.call(config.uuid);
+                    }
                     : null,
             onSave: (updatedConfig) async {
               // The new context may have a list with the same id
