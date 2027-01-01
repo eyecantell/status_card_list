@@ -210,11 +210,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return true;
   }
 
+  /// Whether the list on screen is in manual order, and not still showing
+  /// cards that were loaded in another order or for another list: a place among
+  /// those says nothing of the place to save.
+  bool _canReorder() =>
+      ref.read(currentListConfigProvider)?.sortMode == SortOption.manual.id &&
+      ref
+          .read(itemsProvider.notifier)
+          .holdsManualOrderOf(ref.read(currentListIdProvider));
+
   void _handleReorder(int oldIndex, int newIndex) async {
+    // The order may have changed during the drag
+    if (!_canReorder()) return;
     final currentListId = ref.read(currentListIdProvider);
     final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
     final messenger = ScaffoldMessenger.of(context);
-    final wasManual = ref.read(currentListConfigProvider)?.sortMode == 'manual';
 
     try {
       await ref
@@ -222,22 +232,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           .reorderItems(currentListId, oldIndex, newIndex);
     } catch (_) {
       showOrderNotSavedMessage(messenger, switched: switched());
-      return;
-    }
-    // The new context may have a list with the same id
-    if (!mounted || switched()) return;
-
-    // Set sort mode to manual
-    final saved = await ref
-        .read(listConfigsProvider.notifier)
-        .setSortMode(currentListId, 'manual');
-    // The card's place is saved: it is lost to sight only under another order.
-    if (!saved && !wasManual) {
-      showSaveFailedMessage(
-        messenger,
-        'the sort order',
-        switched: switched(),
-      );
     }
   }
 
@@ -870,6 +864,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           targetListUuid,
                         ),
                     onReorder: _handleReorder,
+                    canReorder: _canReorder(),
                     allConfigs: allConfigs,
                     itemMap: itemCache,
                     itemToListIndex: itemToListIndex,

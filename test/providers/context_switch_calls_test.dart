@@ -185,6 +185,8 @@ void main() {
     }
 
     testWidgets('a reorder that is saved $when', (tester) async {
+      final list = (await source.loadLists()).first;
+      await source.updateList(list.uuid, list.copyWith(sortMode: 'manual'));
       await show(tester, const HomeScreen());
       final gate = source.holdNext('updateItemPosition');
       tester
@@ -192,9 +194,11 @@ void main() {
           .onReorder(0, 2);
       if (switched) switchContext();
       await tester.pumpAndSettle();
+      final loads = source.calls('loadItems');
       gate.complete();
       await tester.pumpAndSettle();
-      expect(source.calls('updateListFields'), switched ? 0 : 1);
+      expect(source.calls('loadItems'), switched ? loads : greaterThan(loads));
+      expect(source.calls('updateListFields'), 0);
     });
   }
 

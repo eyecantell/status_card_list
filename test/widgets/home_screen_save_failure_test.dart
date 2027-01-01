@@ -7,7 +7,6 @@ import 'package:status_card_list/providers/data_source_provider.dart';
 import 'package:status_card_list/providers/lists_provider.dart';
 import 'package:status_card_list/screens/home_screen.dart';
 import 'package:status_card_list/status_card.dart';
-import 'package:status_card_list/status_card_list.dart';
 
 import '../support/gated_data_source.dart';
 
@@ -70,15 +69,9 @@ void main() {
   void switchContext() =>
       resetContextState(ref, defaultListId: source.defaultListId);
 
-  Future<void> drag(WidgetTester tester) async {
-    tester.widget<StatusCardList>(find.byType(StatusCardList)).onReorder(0, 2);
-    await tester.pumpAndSettle();
-  }
-
   for (final (name, method, act, what) in [
     ('sort order', 'updateListFields', sortByTitle, 'the sort order'),
     ('settings', 'updateList', saveSettings, 'the settings of Review'),
-    ('drag', 'updateListFields', drag, 'the sort order'),
   ]) {
     testWidgets('a $name that is refused says so and leaves the cards',
         (tester) async {
@@ -142,19 +135,6 @@ void main() {
     });
   }
 
-  testWidgets('a drag whose sort order is refused after a context switch '
-      'names the old lists', (tester) async {
-    await show(tester);
-    final gate = source.holdNext('updateListFields');
-    await drag(tester);
-    switchContext();
-    await tester.pumpAndSettle();
-    gate.completeError(StateError('refused'));
-    await tester.pumpAndSettle();
-    expect(find.text("Couldn't save the sort order of the lists you left."),
-        findsOneWidget);
-  });
-
   testWidgets('a sort order refused after a context switch names the old lists',
       (tester) async {
     await show(tester);
@@ -180,27 +160,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(source.calls('loadItems'), loads);
     expect(find.byType(SnackBar), findsNothing);
-  });
-
-  testWidgets('a drag in a list already in manual order says nothing',
-      (tester) async {
-    await show(tester);
-    await drag(tester);
-    final gate = source.holdNext('updateListFields');
-    await drag(tester);
-    gate.completeError(StateError('refused'));
-    await tester.pumpAndSettle();
-    expect(find.byType(SnackBar), findsNothing);
-  });
-
-  testWidgets('a drag saved after the screen is gone raises nothing',
-      (tester) async {
-    await show(tester);
-    final gate = source.holdNext('updateItemPosition');
-    await drag(tester);
-    await show(tester, false);
-    gate.complete();
-    await tester.pumpAndSettle();
   });
 
   testWidgets('a sort order saved after the screen is gone raises nothing',

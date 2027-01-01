@@ -21,6 +21,7 @@ class StatusCardListExample extends StatelessWidget {
   final String? scrollTargetItemId;
   final GlobalKey? scrollTargetKey;
   final Widget? footer;
+  final bool canReorder;
 
   const StatusCardListExample({
     super.key,
@@ -40,6 +41,7 @@ class StatusCardListExample extends StatelessWidget {
     this.scrollTargetItemId,
     this.scrollTargetKey,
     this.footer,
+    this.canReorder = true,
   });
 
   @override
@@ -76,6 +78,7 @@ class StatusCardListExample extends StatelessWidget {
       scrollTargetItemId: scrollTargetItemId,
       scrollTargetKey: scrollTargetKey,
       footer: footer,
+      canReorder: canReorder,
     );
   }
 }

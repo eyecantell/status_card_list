@@ -36,7 +36,9 @@ After a swipe, a snackbar appears with an **Undo** button (5-second timeout).
 
 **Long press** a card (hold for ~500ms), then drag to reorder it within the list. This uses Flutter's `ReorderableDelayedDragStartListener` — a quick tap-and-drag won't work, you must hold first.
 
-When you reorder, the sort mode automatically switches to **Manual** to preserve your custom order.
+This works only while the list is in **Manual** order: choose it in the sort menu first. In any other sort order a long press moves nothing, since a place among the sorted cards says nothing of the place in the manual order. The board always shows the manual order, so cards can always be reordered there.
+
+An app whose sort options leave out `'manual'` has no way to choose it, so a list that starts in another order can then be reordered only on the board.
 
 A drag proxy (card title on an elevated surface) appears while dragging.
 
