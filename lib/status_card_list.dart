@@ -69,6 +69,15 @@ class _StatusCardListState extends State<StatusCardList> {
   /// The drag under way: the index it began at, and the cards at that time.
   (int, List<String>)? _drag;
 
+  @override
+  void didUpdateWidget(StatusCardList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Flutter gives up the drag then, and calls nothing
+    if (!widget.canReorder || widget.items.length != oldWidget.items.length) {
+      _drag = null;
+    }
+  }
+
   List<String> get _ids => [for (final item in widget.items) item.id];
 
   Widget _buildCard(int index) {

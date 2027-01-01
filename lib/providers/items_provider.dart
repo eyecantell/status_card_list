@@ -77,12 +77,11 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   /// to show any more, which drops a fresh load in the same way.
   int _loadGeneration = 0;
 
-  /// Items appended via injectItem() since the last fresh load landed. They were
-  /// never part of the server's sequential ordering, so loadMore() must not
-  /// count them toward the next page offset. Ids are removed again when the
-  /// item resurfaces in a real server page (it's then inside the covered
-  /// range) or is removed from the list.
-  final Set<String> _injectedIds = {};
+  /// The ids of the items that the pages held gave, in the list's order. What
+  /// is on screen can differ: an item from injectItem() is not in here until a
+  /// page gives it too, and stays where it was shown after that. So the next
+  /// page's offset and a place in the list go by this.
+  List<String> _listOrder = [];
 
   /// Items removed since the last fresh load was started. A page asked for
   /// before an item moved away may still hold it, and must not bring it back.
@@ -99,13 +98,18 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       _held == (listId, SortOption.manual.id, '');
 
   /// The place in the list for the item with [itemId] when it is put at [index]
-  /// among the other items held. An injected item is shown last, wherever it is
-  /// in the list, so it is not counted.
-  int placeInList(String itemId, int index) => (state.valueOrNull ?? <Item>[])
-      .where((item) => item.id != itemId)
-      .take(index)
-      .where((item) => !_injectedIds.contains(item.id))
-      .length;
+  /// among the other items held: just after the item above it there. An injected
+  /// item that no page has given yet has no known place, so the one above that
+  /// counts instead.
+  int placeInList(String itemId, int index) {
+    final order = [..._listOrder]..remove(itemId);
+    final above = (state.valueOrNull ?? <Item>[])
+        .where((item) => item.id != itemId)
+        .take(index)
+        .where((item) => order.contains(item.id))
+        .lastOrNull;
+    return above == null ? 0 : order.indexOf(above.id) + 1;
+  }
 
   ItemsNotifier(this._dataSource, this._ref)
     : super(const AsyncValue.loading()) {
@@ -127,7 +131,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       if (_ref.read(currentListIdProvider).isEmpty &&
           !_ref.read(currentListIsNotShownProvider)) {
         _choosingList = false;
-        _injectedIds.clear();
+        _listOrder = [];
         state = const AsyncValue.data([]);
         return;
       }
@@ -188,13 +192,14 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       if (!mounted || generation != _loadGeneration) return;
       final items = _withoutRemoved(page.items);
       _held = (currentListId, sortMode, searchQuery ?? '');
-      _injectedIds.clear();
+      _listOrder = [for (final item in items) item.id];
       state = AsyncValue.data(items);
       _ref.read(itemsTotalCountProvider.notifier).state = page.totalCount;
       _ref.read(itemsHasMoreProvider.notifier).state = page.hasMore;
       _updateCaches(items, currentListId);
     } catch (e, stack) {
       if (!mounted || generation != _loadGeneration) return;
+      _listOrder = [];
       state = AsyncValue.error(e, stack);
     }
   }
@@ -255,7 +260,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
         searchQuery: searchQuery,
         // Injected items (deep-link navigation) aren't part of the server's
         // ordering — don't let them shift the page offset.
-        offset: current.length - _injectedIds.length,
+        offset: _listOrder.length,
       );
 
       // Context may have changed while the fetch was in flight: notifier
@@ -267,11 +272,12 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       final latest = state.valueOrNull;
       if (latest == null) return;
 
-      // An injected item that shows up in a real server page is now inside
-      // the covered range — stop counting it as an offset adjustment.
-      for (final item in page.items) {
-        _injectedIds.remove(item.id);
-      }
+      final listed = _listOrder.toSet();
+      _listOrder = [
+        ..._listOrder,
+        for (final item in _withoutRemoved(page.items))
+          if (!listed.contains(item.id)) item.id,
+      ];
       final existingIds = latest.map((i) => i.id).toSet();
       final fresh =
           _withoutRemoved(page.items)
@@ -310,7 +316,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   /// must not start with the items of the last.
   void _clear() {
     _loadGeneration++;
-    _injectedIds.clear();
+    _listOrder = [];
     state = const AsyncValue.data([]);
     _ref.read(itemsTotalCountProvider.notifier).state = 0;
     _ref.read(itemsHasMoreProvider.notifier).state = false;
@@ -341,14 +347,13 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
     _removedIds.remove(item.id);
     final current = state.valueOrNull ?? [];
     if (current.any((i) => i.id == item.id)) return;
-    _injectedIds.add(item.id);
     state = AsyncValue.data([...current, item]);
   }
 
   /// Optimistically remove an item from the current list without re-fetching.
   /// Pages leave it out until the next fresh load is started.
   void removeItem(String itemId) {
-    _injectedIds.remove(itemId);
+    _listOrder.remove(itemId);
     _removedIds.add(itemId);
     final current = state.valueOrNull;
     // Nothing loaded yet, or the load failed: not the same as an empty list.

@@ -296,6 +296,84 @@ void main() {
     expect(saves(), 1);
   });
 
+  for (final how in ['a card leaves', 'a search begins']) {
+    testWidgets('a screen reader can move a card after a drag ends as $how',
+        (tester) async {
+      await show(tester, sortMode: 'manual');
+      final gesture = await holdFirstAtEnd(tester);
+      if (how == 'a card leaves') {
+        container.read(itemsProvider.notifier).removeItem('2');
+        await tester.pumpAndSettle();
+      } else {
+        final query = container.read(searchQueryProvider.notifier);
+        query.state = 'task';
+        await tester.pumpAndSettle();
+        query.state = null;
+        container.read(itemsProvider.notifier).removeItem('2');
+        await tester.pumpAndSettle();
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(saves(), 0);
+      tester
+          .widget<ReorderableListView>(find.byType(ReorderableListView))
+          .onReorder(0, 2);
+      await tester.pumpAndSettle();
+      expect(saves(), 1);
+    });
+  }
+
+  testWidgets('a card opened from beyond the page has its own place once its '
+      'page has loaded', (tester) async {
+    // A fourth card, so that the list is 3, 1, 2, 4
+    final other = (await source.loadLists())[1].uuid;
+    final fourth = (await source.loadItems(listId: other)).items.first.id;
+    await source.moveItem(
+      itemId: fourth,
+      fromListId: other,
+      targetListId: source.defaultListId,
+    );
+    await show(tester, sortMode: 'manual');
+    final list = await saved();
+    expect(list, hasLength(4));
+    source.pageSize = 2;
+    final items = container.read(itemsProvider.notifier);
+    await items.refresh();
+    items.injectItem(await source.loadItemDetail(list[3]));
+    await items.loadMore();
+    await tester.pumpAndSettle();
+    expect(shown(tester), [list[0], list[1], list[3], list[2]]);
+
+    // Between the others: the place after the one above
+    expect(items.placeInList(list[0], 1), 1);
+    expect(items.placeInList(list[0], 2), 3);
+    expect(items.placeInList(list[0], 3), 2);
+    // Below the card that was opened: right after it in the list
+    tester
+        .widget<StatusCardList>(find.byType(StatusCardList))
+        .onReorder(0, 3);
+    await tester.pumpAndSettle();
+    expect(await saved(), [list[1], list[2], list[3], list[0]]);
+  });
+
+  testWidgets('a page is asked for from the start after a load that failed',
+      (tester) async {
+    await show(tester, sortMode: 'manual');
+    source.pageSize = 2;
+    final items = container.read(itemsProvider.notifier);
+    await items.refresh();
+    items.injectItem(await source.loadItemDetail('2'));
+    final gate = source.holdNext('loadItems');
+    final load = items.refresh();
+    await tester.pump();
+    gate.completeError(StateError('refused'));
+    await load;
+    items.injectItem(await source.loadItemDetail('1'));
+    await items.loadMore();
+    await tester.pumpAndSettle();
+    expect(shown(tester), ['1', '3']);
+  });
+
   testWidgets('a card opened from beyond the page is not counted in a place',
       (tester) async {
     source.pageSize = 2;
