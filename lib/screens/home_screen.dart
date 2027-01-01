@@ -118,12 +118,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     });
   }
 
-  void _stopSearch() {
+  /// Closes the search box, without a word to the search itself.
+  void _closeSearchBox() {
     _searchDebounce?.cancel();
     _searchController.clear();
     setState(() {
       _isSearching = false;
     });
+  }
+
+  void _stopSearch() {
+    _closeSearchBox();
     ref.read(searchQueryProvider.notifier).state = null;
     ref.read(itemsProvider.notifier).refresh();
   }
@@ -320,6 +325,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.listen<String?>(pendingScrollItemIdProvider, (_, itemId) {
       if (itemId == null) return;
       _scrollToTarget(ref);
+    });
+
+    // What the person did in the old context has no place in the new one. A
+    // move still under way is reported when it ends, without an Undo button.
+    ref.listen<int>(contextVersion, (_, __) {
+      _closeSearchBox(); // resetContextState clears the search itself
+      // At once: an Undo button must not be there to press while it fades.
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..removeCurrentSnackBar();
     });
 
     // Show loading or error state while data is loading
