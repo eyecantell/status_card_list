@@ -82,4 +82,4 @@ Moving an item (via swipe or action icon, in the list or on the board) shows a f
 "Task Title moved to Saved"  [Undo]
 ```
 
-The Undo button moves the item back to the original list. It works from either view, the list or the board, whichever the move was made in. After a context switch it does not: the move belongs to the old context, and the message says that it could not be undone. The snackbar auto-dismisses after 5 seconds.
+The Undo button moves the item back to the original list. It works from either view, the list or the board, whichever the move was made in. A context switch takes the snackbar down, since the move belongs to the old context. The snackbar auto-dismisses after 5 seconds.

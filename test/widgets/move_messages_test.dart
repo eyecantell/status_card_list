@@ -126,20 +126,56 @@ void main() {
       expect(find.text('Undo'), findsNothing);
     });
 
-    testWidgets('Undo of a move in $madeIn asks nothing of a new context',
+    testWidgets('a switch takes down the message of a move in $madeIn at once',
         (tester) async {
       await show(tester, madeIn);
       move(tester, madeIn);
       await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsOneWidget);
       resetContextState(ref, defaultListId: from);
+      await tester.pump();
+      expect(find.text('Undo'), findsNothing);
       await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Undo'));
-      await tester.pumpAndSettle();
-      expect(source.calls('moveItem'), 1);
-      expect(failure, findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
     });
   }
+
+  testWidgets('a switch takes down messages that wait their turn',
+      (tester) async {
+    await show(tester, 'list');
+    final messenger =
+        tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger));
+    messenger.showSnackBar(const SnackBar(content: Text('first')));
+    messenger.showSnackBar(const SnackBar(content: Text('second')));
+    await tester.pumpAndSettle();
+    resetContextState(ref, defaultListId: from);
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('Undo after a switch asks nothing of the new context',
+      (tester) async {
+    await show(tester, 'list');
+    // As in an app that changes context without the engine's screen knowing.
+    var switched = false;
+    showMovedMessage(
+      tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)),
+      isDark: false,
+      actions: container.read(actionsProvider),
+      switched: () => switched,
+      itemId: '1',
+      itemTitle: 'Task 1',
+      fromListId: from,
+      targetListId: to,
+      targetConfig: null,
+    );
+    await tester.pumpAndSettle();
+    switched = true;
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(source.calls('moveItem'), 0);
+    expect(failure, findsOneWidget);
+  });
 
   for (final (madeIn, shownIn) in [('list', 'kanban'), ('kanban', 'list')]) {
     testWidgets('a move made in $madeIn that finishes in $shownIn shows there',
