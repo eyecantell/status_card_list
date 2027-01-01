@@ -1,4 +1,6 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../widgets/move_messages.dart';
 import 'actions_provider.dart';
 import 'context_provider.dart';
 import 'items_provider.dart';
@@ -40,6 +42,9 @@ final pendingScrollItemIdProvider = StateProvider<String?>((ref) => null);
 /// Navigate to an item in a specific list
 /// This coordinates: list switching, item expansion, highlighting, scrolling,
 /// and detail loading.
+///
+/// An item whose list is hidden or not there is not opened: the screen stays as
+/// it is, and a message says that the item is no longer available.
 Future<void> navigateToItem(WidgetRef ref, String targetListId, String itemId) async {
   // Capture provider references BEFORE setting state. Setting expandedItemId
   // causes widget rebuilds which may dispose the calling widget (e.g.,
@@ -54,6 +59,35 @@ Future<void> navigateToItem(WidgetRef ref, String targetListId, String itemId) a
   // A context switch clears the navigation state: from then on it is the new
   // context's, and there is nothing here to finish or to undo.
   final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
+  final container = ProviderScope.containerOf(ref.context, listen: false);
+  final messenger = ScaffoldMessenger.maybeOf(ref.context);
+
+  // Not known before the lists have loaded.
+  bool isUnavailable() {
+    final lists = container.read(listConfigsProvider).valueOrNull;
+    return lists != null &&
+        !lists.any((list) => list.uuid == targetListId && !list.isHidden);
+  }
+
+  void sayUnavailable() {
+    if (messenger != null) showNotAvailableMessage(messenger);
+  }
+
+  // Whether the list on screen is another one by now, which the item must not
+  // be put into: the lists came without the target, or the person chose one.
+  bool hasLeft() {
+    final unavailable = isUnavailable();
+    if (!unavailable && listIdNotifier.state == targetListId) return false;
+    if (expandedNotifier.state == itemId) expandedNotifier.state = null;
+    if (navigatedNotifier.state == itemId) navigatedNotifier.state = null;
+    if (unavailable) sayUnavailable();
+    return true;
+  }
+
+  if (isUnavailable()) {
+    sayUnavailable();
+    return;
+  }
 
   // 1. Set UI intent state first
   listIdNotifier.state = targetListId;
@@ -63,9 +97,9 @@ Future<void> navigateToItem(WidgetRef ref, String targetListId, String itemId) a
   try {
     // 2. Await data loads so items and detail are ready before scroll/highlight
     await items.refresh();
-    if (switched()) return;
+    if (switched() || hasLeft()) return;
     final detail = await actions.loadItemDetail(itemId);
-    if (switched()) return;
+    if (switched() || hasLeft()) return;
 
     // 2b. If the target item isn't on the loaded page (pagination), inject it
     // so it appears in the list and can be scrolled to / expanded.

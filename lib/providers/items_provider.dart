@@ -10,7 +10,18 @@ import 'lists_provider.dart';
 final itemsProvider =
     StateNotifierProvider<ItemsNotifier, AsyncValue<List<Item>>>((ref) {
       final dataSource = ref.watch(dataSourceProvider);
-      return ItemsNotifier(dataSource, ref);
+      final notifier = ItemsNotifier(dataSource, ref);
+      // The current list was deleted or hidden: each load starts by going to
+      // the list that is shown.
+      ref.listen<bool>(currentListIsNotShownProvider, (_, isNotShown) {
+        if (isNotShown) notifier._followShownList();
+      });
+      // The last list went, or there is one to show again.
+      ref.listen<bool>(
+        noListIsShownProvider,
+        (_, __) => notifier._followShownList(),
+      );
+      return notifier;
     });
 
 /// Current search query. When non-null/non-empty, filters items server-side.
@@ -55,10 +66,14 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   /// Whether [_lastLoad] has yet to start.
   bool _loadQueued = false;
 
+  /// Whether a load has started and has yet to choose its list.
+  bool _choosingList = false;
+
   /// Bumped on every fresh load (list switch, sort change, search, refresh).
   /// An in-flight loadMore() compares its captured value after the await and
   /// drops its result if a newer load has started — otherwise it could append
-  /// old-query pages onto new-query results.
+  /// old-query pages onto new-query results. Bumped too when there is no list
+  /// to show any more, which drops a fresh load in the same way.
   int _loadGeneration = 0;
 
   /// Items appended via injectItem() since the last fresh load. They were
@@ -82,15 +97,17 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
     // A refresh() that waited for an earlier load can get here after a context
     // switch disposed this notifier; its replacement loads.
     if (!mounted) return;
-    _loadGeneration++;
+    final generation = ++_loadGeneration;
+    _choosingList = true;
     _injectedIds.clear();
     _removedIds.clear();
     // Clear a possibly-stuck loading-more flag (e.g. a loadMore() orphaned by
     // a company switch disposing the previous notifier mid-flight).
     _ref.read(itemsLoadingMoreProvider.notifier).state = false;
     try {
-      final currentListId = _ref.read(currentListIdProvider);
-      if (currentListId.isEmpty) {
+      if (_ref.read(currentListIdProvider).isEmpty &&
+          !_ref.read(currentListIsNotShownProvider)) {
+        _choosingList = false;
         state = const AsyncValue.data([]);
         return;
       }
@@ -114,7 +131,28 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
         if (!mounted) return;
       }
 
+      if (_ref.read(currentListIsNotShownProvider) ||
+          _ref.read(noListIsShownProvider)) {
+        // The first load runs while this provider is created, when it may not
+        // write to another.
+        await Future<void>.value();
+        if (!mounted) return;
+        if (_ref.read(currentListIsNotShownProvider)) {
+          _ref.read(currentListIdProvider.notifier).state =
+              _ref.read(currentListConfigProvider)!.uuid;
+          // Worked out again now: a provider tells its listeners of a change
+          // only, and the lists may hide this list too before the next frame.
+          _ref.read(currentListIsNotShownProvider);
+        }
+      }
+
+      _choosingList = false;
+      final currentListId = _ref.read(currentListIdProvider);
       final currentConfig = _ref.read(currentListConfigProvider);
+      if (_ref.read(noListIsShownProvider)) {
+        _clear();
+        return;
+      }
       final sortMode = currentConfig?.sortMode ?? 'manual';
 
       final searchQuery = _ref.read(searchQueryProvider);
@@ -127,14 +165,14 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
 
       // Disposed mid-load (a context switch invalidates itemsProvider): the
       // replacement notifier has its own load, and writing here would throw.
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       final items = _withoutRemoved(page.items);
       state = AsyncValue.data(items);
       _ref.read(itemsTotalCountProvider.notifier).state = page.totalCount;
       _ref.read(itemsHasMoreProvider.notifier).state = page.hasMore;
       _updateCaches(items, currentListId);
     } catch (e, stack) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       state = AsyncValue.error(e, stack);
     }
   }
@@ -243,6 +281,29 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
     return _lastLoad = _lastLoad.then((_) {
       _loadQueued = false;
       return _doLoad();
+    });
+  }
+
+  /// Holds no items: there is no list to show, and the next one that is shown
+  /// must not start with the items of the last.
+  void _clear() {
+    _loadGeneration++;
+    state = const AsyncValue.data([]);
+    _ref.read(itemsTotalCountProvider.notifier).state = 0;
+    _ref.read(itemsHasMoreProvider.notifier).state = false;
+  }
+
+  /// Loads the list that is shown, or holds no items where there is none. A
+  /// load that has yet to choose its list does so itself.
+  void _followShownList() {
+    if (_choosingList) return;
+    if (!_ref.read(noListIsShownProvider)) {
+      unawaited(refresh());
+      return;
+    }
+    // Not at once: this may be called while widgets build.
+    scheduleMicrotask(() {
+      if (mounted && _ref.read(noListIsShownProvider)) _clear();
     });
   }
 

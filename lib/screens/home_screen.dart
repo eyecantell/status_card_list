@@ -241,15 +241,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     String targetListUuid,
     String itemId,
   ) async {
-    final allConfigs = ref.read(listConfigsProvider).valueOrNull ?? [];
-    final targetConfig = allConfigs.firstWhere(
-      (c) => c.uuid == targetListUuid,
-      orElse: () => allConfigs.first,
-    );
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Navigated to ${targetConfig.name}')),
-    );
+    final target =
+        ref
+            .read(visibleListConfigsProvider)
+            .where((list) => list.uuid == targetListUuid)
+            .firstOrNull;
+    // Where there is none, navigateToItem says that the item is not available.
+    if (target != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Navigated to ${target.name}')),
+      );
+    }
 
     await navigateToItem(ref, targetListUuid, itemId);
     // Scroll is handled reactively via ref.listen on pendingScrollItemIdProvider in build()
@@ -446,10 +448,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (listConfigsState.hasValue) {
         return Scaffold(
           drawer: _drawerWithoutLists(
-            // Not where lists are hidden: the current one may be among them, and
-            // its cards would show under the new list's name (TD-020).
-            onCreateList:
-                allConfigs.isEmpty ? widget.cardListConfig?.onCreateList : null,
+            onCreateList: widget.cardListConfig?.onCreateList,
           ),
           appBar: AppBar(title: const Text('No Lists')),
           body: Center(
