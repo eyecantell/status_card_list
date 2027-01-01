@@ -316,6 +316,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(source.calls('moveItem'), 1);
     expect(find.textContaining('permanently deleted'), findsOneWidget);
+
+    // Confirmed after a switch that the board stays through
+    move(tester, 'kanban', '2');
+    await tester.pumpAndSettle();
+    resetContextState(ref, defaultListId: source.defaultListId);
+    container.read(listConfigsProvider);
+    await tester.idle();
+    await tester.pump();
+    expect(find.byType(KanbanBoard), findsOneWidget);
+    await tester.tap(find.text('Permanently delete'));
+    await tester.pumpAndSettle();
+    expect(source.calls('moveItem'), 1);
   });
 
   testWidgets('a new message takes the place of the last', (tester) async {
