@@ -34,6 +34,9 @@ class KanbanColumnNotifier
   /// notifier object itself outlives an invalidation.
   Object? _currentBuild;
 
+  /// Set while places in this column are being saved.
+  _ColumnOrder? _order;
+
   /// The [contextVersion] of the first build.
   int? _firstVersion;
 
@@ -53,6 +56,7 @@ class KanbanColumnNotifier
   @override
   Future<List<Item>> build(String arg) async {
     _currentBuild = Object();
+    _order = null;
     ref.onDispose(() => _currentBuild = null);
     final version = ref.watch(contextVersion);
     _firstVersion ??= version;
@@ -141,60 +145,91 @@ class KanbanColumnNotifier
   }
 
   void removeItem(String itemId) {
+    _order?.steps.add((itemId: itemId, index: null));
     final current = state.valueOrNull ?? [];
     state = AsyncValue.data(
         current.where((item) => item.id != itemId).toList());
   }
 
   /// Moves an item to another place in this column. Returns false when that was
-  /// not saved; the item is then back where it was.
+  /// not saved; the order is then as if the item had not been moved.
   Future<bool> reorderItem(int oldIndex, int newIndex) async {
     final items = state.valueOrNull ?? [];
     if (oldIndex >= items.length) return true;
 
     final adjustedNew = oldIndex < newIndex ? newIndex - 1 : newIndex;
+    final item = items[oldIndex];
+    final order = _order ??= _ColumnOrder([for (final item in items) item.id]);
+    final step = (itemId: item.id, index: adjustedNew);
+    final isWanted = _startWork();
+    final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
+    final dataSource = ref.read(dataSourceProvider);
 
     // Optimistic local reorder
-    final reordered = List<Item>.from(items);
-    final item = reordered.removeAt(oldIndex);
+    final reordered = List<Item>.from(items)..removeAt(oldIndex);
     reordered.insert(adjustedNew, item);
     state = AsyncValue.data(reordered);
 
     // Persist to server
-    final listId = arg;
-    final dataSource = ref.read(dataSourceProvider);
-    final isWanted = _startWork();
-    final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
+    order.steps.add(step);
+    order.saving++;
+    var saved = true;
     try {
       await dataSource.updateItemPosition(
-        listId: listId,
+        listId: arg,
         itemId: item.id,
         newPosition: adjustedNew,
       );
     } catch (_) {
-      if (isWanted()) _putBack(item, oldIndex);
-      return false;
+      saved = false;
+      order.steps.remove(step);
+      // Another order if the column was loaded again, which settles it
+      if (isWanted() && identical(_order, order)) {
+        final now = {for (final item in state.valueOrNull ?? <Item>[]) item.id: item};
+        state = AsyncValue.data([
+          for (final id in order.now())
+            if (now[id] case final item?) item,
+        ]);
+      }
     }
+    order.saving--;
+    if (order.saving == 0 && identical(_order, order)) _order = null;
     // Invalidate list view cache so it picks up new positions
-    if (!switched()) ref.invalidate(itemsProvider);
-    return true;
-  }
-
-  /// Puts [item] at [index] again, unless it has left the column since. Other
-  /// changes made meanwhile stay.
-  void _putBack(Item item, int index) {
-    final items = state.valueOrNull ?? [];
-    if (!items.any((other) => other.id == item.id)) return;
-    final others = items.where((other) => other.id != item.id).toList();
-    others.insert(index < others.length ? index : others.length, item);
-    state = AsyncValue.data(others);
+    if (saved && !switched()) ref.invalidate(itemsProvider);
+    return saved;
   }
 
   Future<void> refresh() async {
+    _order = null;
     state = const AsyncValue.loading();
     final isWanted = _startWork();
     final loaded = await AsyncValue.guard(_loadIfListed);
     if (!isWanted()) return;
     state = loaded;
+  }
+}
+
+/// The order of a column while places in it are being saved. One that is
+/// refused is taken out, and the order is what the rest come to.
+class _ColumnOrder {
+  _ColumnOrder(this._before);
+
+  /// The item ids before the first step.
+  final List<String> _before;
+
+  /// What was done since, oldest first: an item went to a place, or, with no
+  /// index, left the column.
+  final steps = <({String itemId, int? index})>[];
+
+  /// How many places are being saved.
+  int saving = 0;
+
+  List<String> now() {
+    final ids = [..._before];
+    for (final (:itemId, :index) in steps) {
+      if (!ids.remove(itemId) || index == null) continue;
+      ids.insert(index < ids.length ? index : ids.length, itemId);
+    }
+    return ids;
   }
 }
