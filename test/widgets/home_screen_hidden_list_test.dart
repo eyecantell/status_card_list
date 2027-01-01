@@ -186,6 +186,96 @@ void main() {
     });
   }
 
+  for (final gone in [false, true]) {
+    for (final loading in [false, true]) {
+      testWidgets(
+          'cards ${loading ? 'on their way' : 'on screen'} when the last list '
+          'is ${gone ? 'deleted' : 'hidden'} are not shown under a new one',
+          (tester) async {
+        final lists = container.read(listConfigsProvider.notifier);
+        await show(tester);
+        expect(cards(tester), hasLength(3));
+        // Another page to come, as after a longer list
+        container.read(itemsHasMoreProvider.notifier).state = true;
+        final answer = loading ? source.holdNextAnswer() : null;
+        if (loading) {
+          unawaited(container.read(itemsProvider.notifier).refresh());
+          await tester.pump();
+        }
+        if (gone) {
+          for (final id in [_saved, _trash, _review]) {
+            await lists.deleteConfig(id);
+          }
+        } else {
+          source.hidden.addAll([_review, _saved, _trash]);
+          await lists.refresh();
+        }
+        await tester.pumpAndSettle();
+        expect(container.read(itemsProvider).valueOrNull, isEmpty);
+        expect(container.read(itemsTotalCountProvider), 0);
+        expect(container.read(itemsHasMoreProvider), isFalse);
+
+        final made = source.holdNext('loadItems');
+        await lists.createConfig(name: 'Made now');
+        await tester.pumpAndSettle();
+        expect(find.text('Made now'), findsOneWidget);
+        expect(cards(tester), isEmpty);
+        answer?.complete();
+        await tester.pumpAndSettle();
+        expect(cards(tester), isEmpty);
+        made.complete();
+        await tester.pumpAndSettle();
+        expect(current(), container.read(currentListConfigProvider)?.uuid);
+        expect(source.loaded.last, current());
+        expect(cards(tester), isEmpty);
+      });
+    }
+  }
+
+  for (final shownBefore in [false, true]) {
+    testWidgets(
+        'the current list has its cards when it is no longer hidden'
+        '${shownBefore ? ', as before' : ''}', (tester) async {
+      final all = [_review, _saved, _trash];
+      if (!shownBefore) source.hidden.addAll(all);
+      await show(tester);
+      if (shownBefore) {
+        source.hidden.addAll(all);
+        await container.read(listConfigsProvider.notifier).refresh();
+        await tester.pumpAndSettle();
+      }
+      expect(cards(tester), isEmpty);
+      source.hidden.clear();
+      await container.read(listConfigsProvider.notifier).refresh();
+      await tester.pumpAndSettle();
+      expect(current(), _review);
+      expect(cards(tester), hasLength(3));
+    });
+  }
+
+  test('a new load where all lists are hidden is not an error', () async {
+    await container.read(itemsProvider.notifier).refresh();
+    expect(container.read(itemsTotalCountProvider), 3);
+    source.hidden.addAll([_review, _saved, _trash]);
+    await container.read(listConfigsProvider.notifier).refresh();
+    container.invalidate(itemsProvider);
+    container.read(itemsProvider);
+    await pumpEventQueue();
+    expect(container.read(itemsProvider).valueOrNull, isEmpty);
+    expect(container.read(itemsTotalCountProvider), 0);
+  });
+
+  test('a list set just as the first load starts is kept', () async {
+    source.hidden.add(_review);
+    container.read(listConfigsProvider);
+    await pumpEventQueue();
+    container.read(itemsProvider);
+    container.read(currentListIdProvider.notifier).state = _trash;
+    await pumpEventQueue();
+    expect(current(), _trash);
+    expect(source.loaded, [_trash]);
+  });
+
   for (final target in [_trash, 'gone']) {
     testWidgets(
         'a link to an item whose list is ${target == _trash ? 'hidden' : target} '

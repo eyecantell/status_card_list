@@ -61,6 +61,14 @@ final currentListIsNotShownProvider = Provider<bool>((ref) {
   return shown != null && shown.uuid != ref.watch(currentListIdProvider);
 });
 
+/// Whether the lists have loaded and there is none to show: all are hidden, or
+/// there are none. `itemsProvider` then holds no items.
+final noListIsShownProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(listConfigsProvider).hasValue &&
+      ref.watch(currentListConfigProvider) == null,
+);
+
 /// Provider for items in the current list (merges with cache for HTML)
 final itemsForCurrentListProvider = Provider<List<Item>>((ref) {
   final cache = ref.watch(itemCacheProvider);
