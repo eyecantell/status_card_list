@@ -902,7 +902,7 @@ class _CompanySelector extends ConsumerWidget {
         onSelected:
             (value) => switchToContext(
               context,
-              contexts.firstWhere((ctx) => ctx.id == value),
+              value,
               onContextChanged: onContextChanged,
             ),
         itemBuilder:

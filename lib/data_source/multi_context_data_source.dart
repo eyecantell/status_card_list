@@ -9,6 +9,8 @@ class DataContext {
 
 abstract class MultiContextDataSource implements CardListDataSource {
   Future<List<DataContext>> loadContexts();
+  /// Where this throws, the engine leaves its screen on the context it was on, so
+  /// the data source should stay there too.
   Future<void> switchContext(String contextId);
   DataContext get currentContext;
 }

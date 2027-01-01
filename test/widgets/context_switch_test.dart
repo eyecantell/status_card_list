@@ -167,6 +167,53 @@ void main() {
     });
   }
 
+  testWidgets("the drawer is closing when an app's own switch begins",
+      (tester) async {
+    final open = <bool>[];
+    await show(
+        tester, (_) async => open.add(scaffold(tester).isDrawerOpen));
+    await chooseInDrawer(tester);
+    expect(open, [false]);
+  });
+
+  testWidgets('a choice made while the drawer is closed keeps the screen',
+      (tester) async {
+    await show(tester);
+    await openDrawer(tester);
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    final entry = find.text('B').last;
+    final at = tester.getCenter(entry);
+    scaffold(tester).closeDrawer();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.tapAt(at);
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(drawer, findsNothing);
+  });
+
+  for (final fails in [false, true]) {
+    testWidgets(
+        'a context that has left the list ${fails ? 'and fails ' : ''}'
+        'is still asked for', (tester) async {
+      await show(tester);
+      await tester.tap(find.byTooltip('Switch company'));
+      await tester.pumpAndSettle();
+      source.hasB = false;
+      container.invalidate(dataContextsProvider);
+      await tester.pumpAndSettle();
+      final gate = source.switching = Completer<void>();
+      await tester.tap(find.text('B').last);
+      await tester.pumpAndSettle();
+      fails ? gate.completeError(StateError('refused')) : gate.complete();
+      await tester.pumpAndSettle();
+      expectOn(fails ? 'a' : 'b');
+      expect(find.textContaining("Couldn't switch to that company"),
+          fails ? findsOneWidget : findsNothing);
+    });
+  }
+
   testWidgets('a drawer that was open does not come back after a load',
       (tester) async {
     await show(tester);
@@ -186,14 +233,16 @@ class _Source extends GatedDataSource implements MultiContextDataSource {
   _Source(super.prefs);
 
   String context = 'a';
+  bool hasB = true;
 
   /// Holds the next switch.
   Completer<void>? switching;
 
   @override
-  Future<List<DataContext>> loadContexts() async => const [
-        DataContext(id: 'a', name: 'A'),
-        DataContext(id: 'b', name: 'B'),
+  Future<List<DataContext>> loadContexts() async => [
+        const DataContext(id: 'a', name: 'A'),
+        if (hasB) const DataContext(id: 'b', name: 'B'),
+        const DataContext(id: 'c', name: 'C'),
       ];
 
   @override

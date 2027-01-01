@@ -76,7 +76,7 @@ class DrawerMenu extends ConsumerWidget {
                   Scaffold.of(context).closeDrawer();
                   switchToContext(
                     context,
-                    contexts.firstWhere((ctx) => ctx.id == value),
+                    value,
                     onContextChanged: onContextChanged,
                   );
                 },

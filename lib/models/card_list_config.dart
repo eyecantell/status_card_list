@@ -35,7 +35,8 @@ class CardListConfig {
   final List<SortOption>? Function(String listId)? sortOptionsBuilder;
 
   /// Called when user selects a different context, in the drawer dropdown (which
-  /// has begun to close by then) or the app bar.
+  /// has begun to close by then: a pop meant for it would take the screen) or the
+  /// app bar.
   /// When provided, the library delegates all provider mutations to the app.
   /// Telling the user of a switch that fails is then up to the app too.
   /// When null, the library handles context switching internally.

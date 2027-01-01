@@ -35,32 +35,35 @@ final currentContextProvider = Provider<DataContext?>((ref) {
 /// This is the canonical list of providers that must be reset on context switch.
 /// Consuming apps should call this instead of manually resetting individual providers.
 void resetContextState(WidgetRef ref, {required String defaultListId}) =>
-    resetContextStateIn(
-      ProviderScope.containerOf(ref.context, listen: false),
-      defaultListId: defaultListId,
-    );
+    _reset(ref.read, ref.invalidate, defaultListId);
 
 /// [resetContextState] for a caller whose widget may be gone by then.
 void resetContextStateIn(
   ProviderContainer container, {
   required String defaultListId,
-}) {
+}) => _reset(container.read, container.invalidate, defaultListId);
+
+void _reset(
+  T Function<T>(ProviderListenable<T>) read,
+  void Function(ProviderOrFamily) invalidate,
+  String defaultListId,
+) {
   // 1. Set new default list
-  container.read(currentListIdProvider.notifier).state = defaultListId;
+  read(currentListIdProvider.notifier).state = defaultListId;
   // 2. Bump context version to force currentContextProvider rebuild
-  container.read(contextVersion.notifier).state++;
+  read(contextVersion.notifier).state++;
   // 3. Clear stale item state
-  container.read(itemCacheProvider.notifier).state = {};
-  container.read(itemToListIndexProvider.notifier).state = {};
+  read(itemCacheProvider.notifier).state = {};
+  read(itemToListIndexProvider.notifier).state = {};
   // 4. Clear navigation and search state
-  container.read(expandedItemIdProvider.notifier).state = null;
-  container.read(navigatedItemIdProvider.notifier).state = null;
-  container.read(pendingScrollItemIdProvider.notifier).state = null;
-  container.read(searchQueryProvider.notifier).state = null;
-  container.read(detailLoadFailedProvider.notifier).state = {};
+  read(expandedItemIdProvider.notifier).state = null;
+  read(navigatedItemIdProvider.notifier).state = null;
+  read(pendingScrollItemIdProvider.notifier).state = null;
+  read(searchQueryProvider.notifier).state = null;
+  read(detailLoadFailedProvider.notifier).state = {};
   // 5. Invalidate async providers to refetch for new context
-  container.invalidate(listConfigsProvider);
-  container.invalidate(itemsProvider);
-  container.invalidate(listCountsProvider);
-  container.invalidate(dataContextsProvider);
+  invalidate(listConfigsProvider);
+  invalidate(itemsProvider);
+  invalidate(listCountsProvider);
+  invalidate(dataContextsProvider);
 }
