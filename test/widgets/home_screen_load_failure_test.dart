@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:status_card_list/data_source/in_memory_data_source.dart';
 import 'package:status_card_list/data_source/items_page.dart';
 import 'package:status_card_list/data_source/multi_context_data_source.dart';
+import 'package:status_card_list/models/card_list_config.dart';
 import 'package:status_card_list/models/list_config.dart';
 import 'package:status_card_list/providers/context_provider.dart';
 import 'package:status_card_list/providers/data_source_provider.dart';
@@ -160,6 +161,71 @@ void main() {
     expect(container.read(itemsProvider).requireValue, hasLength(3));
   });
 
+  Future<void> pickInDrawer(WidgetTester tester, String context) async {
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(context).last);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a person can switch back from a context whose lists fail',
+      (tester) async {
+    source.failing.add('lists of b');
+    await show(tester);
+    await tester.tap(find.byTooltip('Switch company'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('B').last);
+    await tester.pumpAndSettle();
+    expect(source.context, 'b');
+    expect(failed, findsOneWidget);
+
+    await pickInDrawer(tester, 'A');
+    expect(source.context, 'a');
+    expect(failed, findsNothing);
+    expect(find.byType(StatusCard), findsWidgets);
+    expect(find.byType(Drawer), findsNothing);
+  });
+
+  testWidgets("the failed screen's drawer is the app's, without a new list",
+      (tester) async {
+    source.failing.add('lists');
+    final asked = <String>[];
+    await show(
+      tester,
+      HomeScreen(
+        cardListConfig: CardListConfig(
+          drawerItems: const [ListTile(title: Text('App entry'))],
+          drawerHeader: const Text('App header'),
+          onCreateList: () {},
+          onContextChanged: (context) async => asked.add(context),
+        ),
+      ),
+    );
+    await openDrawer(tester);
+    expect(find.text('App entry'), findsOneWidget);
+    expect(find.text('App header'), findsOneWidget);
+    expect(find.text('New list'), findsNothing);
+    Navigator.pop(tester.element(find.byType(Drawer)));
+    await tester.pumpAndSettle();
+
+    await pickInDrawer(tester, 'B');
+    expect(asked, ['b']);
+  });
+
+  testWidgets('a context with no lists still offers a new one',
+      (tester) async {
+    source.noLists = true;
+    await show(
+      tester,
+      HomeScreen(cardListConfig: CardListConfig(onCreateList: () {})),
+    );
+    expect(find.text('No Lists'), findsOneWidget);
+    await openDrawer(tester);
+    expect(find.text('New list'), findsOneWidget);
+  });
+
   testWidgets('a context switch leads out of the failed screen',
       (tester) async {
     source.failing.add('lists');
@@ -197,6 +263,8 @@ class _FailingDataSource extends InMemoryDataSource
   _FailingDataSource(super.prefs);
 
   final failing = <String>{};
+  String context = 'a';
+  bool noLists = false;
   String? lastSortMode;
 
   /// What a failure says.
@@ -212,6 +280,8 @@ class _FailingDataSource extends InMemoryDataSource
   @override
   Future<List<ListConfig>> loadLists() async {
     _check('lists');
+    _check('lists of $context');
+    if (noLists) return [];
     return [
       for (final list in await super.loadLists())
         list.copyWith(sortMode: 'title'),
@@ -253,8 +323,8 @@ class _FailingDataSource extends InMemoryDataSource
   }
 
   @override
-  DataContext get currentContext => const DataContext(id: 'a', name: 'A');
+  DataContext get currentContext => DataContext(id: context, name: context);
 
   @override
-  Future<void> switchContext(String contextId) async {}
+  Future<void> switchContext(String contextId) async => context = contextId;
 }
