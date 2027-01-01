@@ -34,23 +34,33 @@ final currentContextProvider = Provider<DataContext?>((ref) {
 ///
 /// This is the canonical list of providers that must be reset on context switch.
 /// Consuming apps should call this instead of manually resetting individual providers.
-void resetContextState(WidgetRef ref, {required String defaultListId}) {
+void resetContextState(WidgetRef ref, {required String defaultListId}) =>
+    resetContextStateIn(
+      ProviderScope.containerOf(ref.context, listen: false),
+      defaultListId: defaultListId,
+    );
+
+/// [resetContextState] for a caller whose widget may be gone by then.
+void resetContextStateIn(
+  ProviderContainer container, {
+  required String defaultListId,
+}) {
   // 1. Set new default list
-  ref.read(currentListIdProvider.notifier).state = defaultListId;
+  container.read(currentListIdProvider.notifier).state = defaultListId;
   // 2. Bump context version to force currentContextProvider rebuild
-  ref.read(contextVersion.notifier).state++;
+  container.read(contextVersion.notifier).state++;
   // 3. Clear stale item state
-  ref.read(itemCacheProvider.notifier).state = {};
-  ref.read(itemToListIndexProvider.notifier).state = {};
+  container.read(itemCacheProvider.notifier).state = {};
+  container.read(itemToListIndexProvider.notifier).state = {};
   // 4. Clear navigation and search state
-  ref.read(expandedItemIdProvider.notifier).state = null;
-  ref.read(navigatedItemIdProvider.notifier).state = null;
-  ref.read(pendingScrollItemIdProvider.notifier).state = null;
-  ref.read(searchQueryProvider.notifier).state = null;
-  ref.read(detailLoadFailedProvider.notifier).state = {};
+  container.read(expandedItemIdProvider.notifier).state = null;
+  container.read(navigatedItemIdProvider.notifier).state = null;
+  container.read(pendingScrollItemIdProvider.notifier).state = null;
+  container.read(searchQueryProvider.notifier).state = null;
+  container.read(detailLoadFailedProvider.notifier).state = {};
   // 5. Invalidate async providers to refetch for new context
-  ref.invalidate(listConfigsProvider);
-  ref.invalidate(itemsProvider);
-  ref.invalidate(listCountsProvider);
-  ref.invalidate(dataContextsProvider);
+  container.invalidate(listConfigsProvider);
+  container.invalidate(itemsProvider);
+  container.invalidate(listCountsProvider);
+  container.invalidate(dataContextsProvider);
 }

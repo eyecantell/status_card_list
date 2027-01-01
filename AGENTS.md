@@ -161,6 +161,7 @@ lib/
 ├── screens/
 │   └── home_screen.dart             # Main screen: app bar with list dropdown selector, sort dropdown, card list, drawer
 ├── widgets/
+│   ├── context_switch.dart          # switchToContext: what the drawer and the app bar do when a context is chosen
 │   ├── drawer_menu.dart             # Navigation drawer: list selection, context switcher, counts
 │   ├── kanban_board.dart            # The board view: columns, drag between them
 │   ├── kanban_card.dart             # A card on the board
