@@ -72,17 +72,23 @@ class CardListActions {
   Future<bool> undoMove(String itemId, String fromListId, String targetListId) =>
       moveItem(itemId, targetListId, fromListId);
 
+  /// Moves an item to another place in the list view's list. Throws when that
+  /// is not saved; the list is then as it was.
   Future<void> reorderItems(String listId, int oldIndex, int newIndex) async {
     final ds = _ref.read(dataSourceProvider);
     final items = _ref.read(itemsProvider).value ?? [];
     if (oldIndex < items.length) {
       final adjustedNew = oldIndex < newIndex ? newIndex - 1 : newIndex;
+      final switched = contextSwitchCheck(_ref.read(contextVersion.notifier));
       await ds.updateItemPosition(
         listId: listId,
         itemId: items[oldIndex].id,
         newPosition: adjustedNew,
       );
+      // The new context has nothing of this to show
+      if (switched()) return;
       await _ref.read(itemsProvider.notifier).refresh();
+      if (switched()) return;
       // Invalidate kanban cache so it picks up new positions
       _ref.invalidate(kanbanItemsProvider(listId));
     }

@@ -224,6 +224,21 @@ class _KanbanColumn extends ConsumerWidget {
     this.onMove,
   });
 
+  Future<void> _handleReorder(
+    BuildContext context,
+    WidgetRef ref,
+    int oldIndex,
+    int newIndex,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final switched = contextSwitchCheck(ref.read(contextVersion.notifier));
+    final saved = await ref
+        .read(kanbanItemsProvider(listConfig.uuid).notifier)
+        .reorderItem(oldIndex, newIndex);
+    // Said even if the board has left the screen, as for a move
+    if (!saved) showOrderNotSavedMessage(messenger, switched: switched());
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final asyncItems = ref.watch(kanbanItemsProvider(listConfig.uuid));
@@ -299,11 +314,9 @@ class _KanbanColumn extends ConsumerWidget {
               child: ReorderableListView.builder(
                 padding: const EdgeInsets.only(top: 4, bottom: 8),
                 buildDefaultDragHandles: false,
-                onReorder: (oldIndex, newIndex) {
-                  ref
-                      .read(kanbanItemsProvider(listConfig.uuid).notifier)
-                      .reorderItem(oldIndex, newIndex);
-                },
+                onReorder:
+                    (oldIndex, newIndex) =>
+                        _handleReorder(context, ref, oldIndex, newIndex),
                 proxyDecorator: (child, index, animation) {
                   return Material(
                     elevation: 4.0,

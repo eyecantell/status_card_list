@@ -216,9 +216,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final wasManual = ref.read(currentListConfigProvider)?.sortMode == 'manual';
 
-    await ref
-        .read(actionsProvider)
-        .reorderItems(currentListId, oldIndex, newIndex);
+    try {
+      await ref
+          .read(actionsProvider)
+          .reorderItems(currentListId, oldIndex, newIndex);
+    } catch (_) {
+      showOrderNotSavedMessage(messenger, switched: switched());
+      return;
+    }
     // The new context may have a list with the same id
     if (!mounted || switched()) return;
 
