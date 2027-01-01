@@ -140,6 +140,9 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
         if (_ref.read(currentListIsNotShownProvider)) {
           _ref.read(currentListIdProvider.notifier).state =
               _ref.read(currentListConfigProvider)!.uuid;
+          // Worked out again now: a provider tells its listeners of a change
+          // only, and the lists may hide this list too before the next frame.
+          _ref.read(currentListIsNotShownProvider);
         }
       }
 

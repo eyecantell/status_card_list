@@ -253,6 +253,39 @@ void main() {
     });
   }
 
+  testWidgets('a current list hidden twice within a frame is not shown',
+      (tester) async {
+    final lists = container.read(listConfigsProvider.notifier);
+    await show(tester);
+    source.hidden.add(_review);
+    await lists.refresh();
+    await tester.pump();
+    expect(current(), _saved);
+    source.hidden
+      ..clear()
+      ..add(_saved);
+    await lists.refresh();
+    await tester.pumpAndSettle();
+    expect(container.read(currentListConfigProvider)?.uuid, _review);
+    expect(current(), _review);
+    expect(cards(tester), hasLength(3));
+  });
+
+  test('a load that fails once all lists are hidden is not an error', () async {
+    container.listen(itemsProvider, (_, __) {});
+    await container.read(itemsProvider.notifier).refresh();
+    final answer = source.holdNextAnswer();
+    final load = container.read(itemsProvider.notifier).refresh();
+    await pumpEventQueue();
+    source.hidden.addAll([_review, _saved, _trash]);
+    await container.read(listConfigsProvider.notifier).refresh();
+    await pumpEventQueue();
+    answer.completeError(StateError('refused'));
+    await load;
+    expect(container.read(itemsProvider).hasError, isFalse);
+    expect(container.read(itemsProvider).valueOrNull, isEmpty);
+  });
+
   test('a new load where all lists are hidden is not an error', () async {
     await container.read(itemsProvider.notifier).refresh();
     expect(container.read(itemsTotalCountProvider), 3);
