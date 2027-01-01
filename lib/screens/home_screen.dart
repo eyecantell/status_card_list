@@ -442,24 +442,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
         );
       }
-      // Loaded successfully but no lists exist for this context
-      if (allConfigs.isEmpty && listConfigsState.hasValue) {
+      // Loaded, but this context has no list to show
+      if (listConfigsState.hasValue) {
         return Scaffold(
           drawer: _drawerWithoutLists(
             onCreateList: widget.cardListConfig?.onCreateList,
           ),
           appBar: AppBar(title: const Text('No Lists')),
-          body: const Center(
-            child: Text('No lists available for this company.'),
+          body: Center(
+            child: Text(
+              allConfigs.isEmpty
+                  ? 'No lists available for this company.'
+                  : 'All lists of this company are hidden.',
+            ),
           ),
         );
       }
       // Still loading
-      return const Scaffold(
+      return Scaffold(
         // Its own: a Scaffold keeps whether its drawer is open, and would open
         // the one of the screen that comes next.
-        key: ValueKey('loading'),
-        body: Center(child: CircularProgressIndicator()),
+        key: const ValueKey('loading'),
+        // As on the failed screen: the load may never end
+        drawer: _drawerWithoutLists(),
+        appBar: AppBar(),
+        body: const Center(child: CircularProgressIndicator()),
       );
     }
 

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:status_card_list/data_source/multi_context_data_source.dart';
 import 'package:status_card_list/models/card_list_config.dart';
+import 'package:status_card_list/models/list_config.dart';
 import 'package:status_card_list/providers/context_provider.dart';
 import 'package:status_card_list/providers/data_source_provider.dart';
 import 'package:status_card_list/providers/lists_provider.dart';
@@ -41,6 +42,7 @@ void main() {
           home: HomeScreen(
             cardListConfig: CardListConfig(
               searchEnabled: true,
+              onCreateList: () {},
               onContextChanged: onContextChanged,
             ),
           ),
@@ -214,6 +216,91 @@ void main() {
     });
   }
 
+  /// The spinner never settles.
+  Future<void> pumpAWhile(WidgetTester tester) async {
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  testWidgets('a person can switch context while the lists load',
+      (tester) async {
+    await show(tester);
+    await tester.tap(find.byTooltip('Switch company'));
+    await tester.pumpAndSettle();
+    final gate = source.holdNext('loadLists');
+    await tester.tap(find.text('B').last);
+    await pumpAWhile(tester);
+    expectOn('b');
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await pumpAWhile(tester);
+    expect(find.text('New list'), findsNothing);
+    await tester.tap(find.byType(DropdownButton<String>));
+    await pumpAWhile(tester);
+    await tester.tap(find.text('C').last);
+    await tester.pumpAndSettle();
+    expectOn('c');
+    expect(drawer, findsNothing);
+    expect(find.byTooltip('Switch company'), findsOneWidget);
+
+    // The lists that were left arrive after all.
+    gate.complete();
+    await tester.pumpAndSettle();
+    expectOn('c');
+  });
+
+  testWidgets('a drawer opened while the lists load closes when they have',
+      (tester) async {
+    await show(tester);
+    final gate = source.holdNext('loadLists');
+    unawaited(container.read(listConfigsProvider.notifier).refresh());
+    await pumpAWhile(tester);
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await pumpAWhile(tester);
+    expect(drawer, findsOneWidget);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(drawer, findsNothing);
+    expect(find.byTooltip('Switch company'), findsOneWidget);
+  });
+
+  testWidgets('a context whose lists are all hidden says so, with a way out',
+      (tester) async {
+    final allHidden = find.text('All lists of this company are hidden.');
+    source.hidden.add('b');
+    await show(tester);
+    await tester.tap(find.byTooltip('Switch company'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('B').last);
+    await pumpAWhile(tester);
+    expectOn('b');
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(allHidden, findsOneWidget);
+
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('New list'), findsOneWidget);
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A').last);
+    await tester.pumpAndSettle();
+    expectOn('a');
+    expect(allHidden, findsNothing);
+  });
+
+  testWidgets('a list made where all are hidden is shown', (tester) async {
+    source.hidden.add('a');
+    await show(tester);
+    await container
+        .read(listConfigsProvider.notifier)
+        .createConfig(name: 'Made now');
+    await tester.pumpAndSettle();
+    expect(find.text('Made now'), findsWidgets);
+    expect(find.byTooltip('Switch company'), findsOneWidget);
+  });
+
   testWidgets('a drawer that was open does not come back after a load',
       (tester) async {
     await show(tester);
@@ -235,6 +322,9 @@ class _Source extends GatedDataSource implements MultiContextDataSource {
   String context = 'a';
   bool hasB = true;
 
+  /// The contexts whose lists are all hidden.
+  final hidden = <String>{};
+
   /// Holds the next switch.
   Completer<void>? switching;
 
@@ -244,6 +334,15 @@ class _Source extends GatedDataSource implements MultiContextDataSource {
         if (hasB) const DataContext(id: 'b', name: 'B'),
         const DataContext(id: 'c', name: 'C'),
       ];
+
+  @override
+  Future<List<ListConfig>> loadLists() async {
+    final hide = hidden.contains(context);
+    return [
+      for (final list in await super.loadLists())
+        list.copyWith(isHidden: hide || list.isHidden),
+    ];
+  }
 
   @override
   DataContext get currentContext => DataContext(id: context, name: context);
