@@ -5,13 +5,12 @@ import '../models/list_config.dart';
 import '../models/sort_option.dart';
 import '../providers/actions_provider.dart';
 import '../providers/context_provider.dart';
-import '../providers/data_source_provider.dart';
 import '../providers/items_provider.dart';
 import '../providers/lists_provider.dart';
 import '../providers/navigation_provider.dart';
-import '../data_source/multi_context_data_source.dart';
 import '../providers/kanban_providers.dart';
 import '../providers/view_mode_provider.dart';
+import '../widgets/context_switch.dart';
 import '../widgets/drawer_menu.dart';
 import '../widgets/kanban_board.dart';
 import '../widgets/move_messages.dart';
@@ -456,7 +455,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         );
       }
       // Still loading
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(
+        // Its own: a Scaffold keeps whether its drawer is open, and would open
+        // the one of the screen that comes next.
+        key: ValueKey('loading'),
+        body: Center(child: CircularProgressIndicator()),
+      );
     }
 
     return Scaffold(
@@ -895,17 +899,12 @@ class _CompanySelector extends ConsumerWidget {
         enabled: enabled,
         tooltip: enabled ? 'Switch company' : currentContext?.name ?? '',
         color: Theme.of(context).cardTheme.color,
-        onSelected: (value) async {
-          if (onContextChanged != null) {
-            await onContextChanged!(value);
-          } else {
-            final ds = ref.read(dataSourceProvider);
-            if (ds is MultiContextDataSource) {
-              await ds.switchContext(value);
-              resetContextState(ref, defaultListId: ds.defaultListId);
-            }
-          }
-        },
+        onSelected:
+            (value) => switchToContext(
+              context,
+              value,
+              onContextChanged: onContextChanged,
+            ),
         itemBuilder:
             (context) =>
                 contexts.map((ctx) {

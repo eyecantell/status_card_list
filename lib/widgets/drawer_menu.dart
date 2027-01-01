@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/list_config.dart';
-import '../data_source/multi_context_data_source.dart';
 import '../providers/context_provider.dart';
-import '../providers/data_source_provider.dart';
 import '../providers/items_provider.dart';
 import '../providers/theme_provider.dart';
+import 'context_switch.dart';
 
 class DrawerMenu extends ConsumerWidget {
   final List<ListConfig> listConfigs;
@@ -70,21 +69,16 @@ class DrawerMenu extends ConsumerWidget {
                     child: Text(ctx.name),
                   );
                 }).toList(),
-                onChanged: (value) async {
-                  if (value != null) {
-                    if (onContextChanged != null) {
-                      await onContextChanged!(value);
-                    } else {
-                      // Fallback: library handles internally (standalone use)
-                      final ds = ref.read(dataSourceProvider);
-                      if (ds is MultiContextDataSource) {
-                        await ds.switchContext(value);
-                        resetContextState(ref, defaultListId: ds.defaultListId);
-                      }
-                    }
-                    // Close the drawer so it reopens with fresh widget state
-                    if (context.mounted) Navigator.pop(context);
-                  }
+                onChanged: (value) {
+                  if (value == null) return;
+                  // First, since the switch can outlast the drawer. Not by a pop:
+                  // that takes the screen where the drawer is closing already.
+                  Scaffold.of(context).closeDrawer();
+                  switchToContext(
+                    context,
+                    value,
+                    onContextChanged: onContextChanged,
+                  );
                 },
               ),
             ),
