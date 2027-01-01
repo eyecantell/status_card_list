@@ -10,7 +10,13 @@ import 'lists_provider.dart';
 final itemsProvider =
     StateNotifierProvider<ItemsNotifier, AsyncValue<List<Item>>>((ref) {
       final dataSource = ref.watch(dataSourceProvider);
-      return ItemsNotifier(dataSource, ref);
+      final notifier = ItemsNotifier(dataSource, ref);
+      // The current list was deleted or hidden, or the first one was made: each
+      // load starts by going to the list that is shown.
+      ref.listen<bool>(currentListIsNotShownProvider, (_, isNotShown) {
+        if (isNotShown) notifier._followShownList();
+      });
+      return notifier;
     });
 
 /// Current search query. When non-null/non-empty, filters items server-side.
@@ -55,6 +61,9 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   /// Whether [_lastLoad] has yet to start.
   bool _loadQueued = false;
 
+  /// Whether a load has started and has yet to choose its list.
+  bool _choosingList = false;
+
   /// Bumped on every fresh load (list switch, sort change, search, refresh).
   /// An in-flight loadMore() compares its captured value after the await and
   /// drops its result if a newer load has started — otherwise it could append
@@ -83,14 +92,16 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
     // switch disposed this notifier; its replacement loads.
     if (!mounted) return;
     _loadGeneration++;
+    _choosingList = true;
     _injectedIds.clear();
     _removedIds.clear();
     // Clear a possibly-stuck loading-more flag (e.g. a loadMore() orphaned by
     // a company switch disposing the previous notifier mid-flight).
     _ref.read(itemsLoadingMoreProvider.notifier).state = false;
     try {
-      final currentListId = _ref.read(currentListIdProvider);
-      if (currentListId.isEmpty) {
+      if (_ref.read(currentListIdProvider).isEmpty &&
+          !_ref.read(currentListIsNotShownProvider)) {
+        _choosingList = false;
         state = const AsyncValue.data([]);
         return;
       }
@@ -114,7 +125,28 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
         if (!mounted) return;
       }
 
+      if (_ref.read(currentListIsNotShownProvider)) {
+        // The first load runs while this provider is created, when it may not
+        // write to another.
+        await Future<void>.value();
+        if (!mounted) return;
+        if (_ref.read(currentListIsNotShownProvider)) {
+          _ref.read(currentListIdProvider.notifier).state =
+              _ref.read(currentListConfigProvider)!.uuid;
+        }
+      }
+
+      _choosingList = false;
+      final currentListId = _ref.read(currentListIdProvider);
       final currentConfig = _ref.read(currentListConfigProvider);
+      final lists = _ref.read(listConfigsProvider).valueOrNull ?? [];
+      if (currentConfig == null && lists.isNotEmpty) {
+        // All hidden. A list made now must not start with a hidden one's items.
+        state = const AsyncValue.data([]);
+        _ref.read(itemsTotalCountProvider.notifier).state = 0;
+        _ref.read(itemsHasMoreProvider.notifier).state = false;
+        return;
+      }
       final sortMode = currentConfig?.sortMode ?? 'manual';
 
       final searchQuery = _ref.read(searchQueryProvider);
@@ -135,6 +167,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       _updateCaches(items, currentListId);
     } catch (e, stack) {
       if (!mounted) return;
+      _choosingList = false;
       state = AsyncValue.error(e, stack);
     }
   }
@@ -244,6 +277,12 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       _loadQueued = false;
       return _doLoad();
     });
+  }
+
+  /// Loads the list that is shown, unless a load is about to: each goes to it.
+  void _followShownList() {
+    if (_choosingList) return;
+    unawaited(refresh());
   }
 
   /// Whether an item with [itemId] is in the currently loaded items.

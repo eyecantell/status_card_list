@@ -13,7 +13,12 @@ final listConfigsProvider =
   return ListConfigsNotifier(dataSource);
 });
 
-/// Provider for current list ID selection
+/// Provider for current list ID selection.
+///
+/// A list that is hidden or not there is never shown: once the lists have
+/// loaded, `itemsProvider` sets this to the first visible list, the one that
+/// [currentListConfigProvider] names, and loads its items. Where every list is
+/// hidden, or there is none, it stays as it was set.
 final currentListIdProvider = StateProvider<String>((ref) {
   final ds = ref.read(dataSourceProvider);
   return ds.defaultListId;
@@ -26,7 +31,8 @@ final visibleListConfigsProvider = Provider<List<ListConfig>>((ref) {
 });
 
 /// Provider for current list config (derived from currentListIdProvider)
-/// Falls back to first visible list if the resolved list is hidden.
+/// Falls back to the first visible list if that one is hidden or not there;
+/// [currentListIdProvider] then follows.
 final currentListConfigProvider = Provider<ListConfig?>((ref) {
   final currentId = ref.watch(currentListIdProvider);
   final configsAsync = ref.watch(listConfigsProvider);
@@ -47,6 +53,12 @@ final currentListConfigProvider = Provider<ListConfig?>((ref) {
     loading: () => null,
     error: (_, __) => null,
   );
+});
+
+/// Whether [currentListIdProvider] names another list than the one shown.
+final currentListIsNotShownProvider = Provider<bool>((ref) {
+  final shown = ref.watch(currentListConfigProvider);
+  return shown != null && shown.uuid != ref.watch(currentListIdProvider);
 });
 
 /// Provider for items in the current list (merges with cache for HTML)

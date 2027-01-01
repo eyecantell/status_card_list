@@ -121,6 +121,17 @@ void showSaveFailedMessage(
   );
 }
 
+/// Says that an item cannot be opened, where its list is not one to show.
+void showNotAvailableMessage(ScaffoldMessengerState messenger) {
+  _show(
+    messenger,
+    const SnackBar(
+      content: Text('This item is no longer available.'),
+      behavior: SnackBarBehavior.floating,
+    ),
+  );
+}
+
 /// Shows [message] in place of the last one. A move can outlast even the
 /// messenger, where an app gives the screen one of its own.
 void _show(ScaffoldMessengerState messenger, SnackBar message) {
