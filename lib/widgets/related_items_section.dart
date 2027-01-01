@@ -100,7 +100,7 @@ class _RelatedItemsSectionState extends ConsumerState<RelatedItemsSection> {
     if (widget.relatedNotices.isEmpty) return const SizedBox.shrink();
 
     final itemToList = ref.watch(itemToListIndexProvider);
-    final allConfigs = ref.watch(listConfigsProvider).value ?? [];
+    final allConfigs = ref.watch(listConfigsProvider).valueOrNull ?? [];
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
 
     return Padding(

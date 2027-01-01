@@ -112,6 +112,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     });
   }
 
+  /// Loads all that the screen needs again: what stopped the lists may have
+  /// stopped the rest, and the cards wait for the lists to know their order.
+  void _retryFromStart() {
+    ref.invalidate(listConfigsProvider);
+    ref.invalidate(itemsProvider);
+    ref.invalidate(listCountsProvider);
+    ref.invalidate(dataContextsProvider);
+  }
+
   void _startSearch() {
     setState(() {
       _isSearching = true;
@@ -150,7 +159,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     String targetListUuid,
   ) async {
     final currentListId = ref.read(currentListIdProvider);
-    final allConfigs = ref.read(listConfigsProvider).value ?? [];
+    final allConfigs = ref.read(listConfigsProvider).valueOrNull ?? [];
     final messenger = ScaffoldMessenger.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -220,7 +229,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     String targetListUuid,
     String itemId,
   ) async {
-    final allConfigs = ref.read(listConfigsProvider).value ?? [];
+    final allConfigs = ref.read(listConfigsProvider).valueOrNull ?? [];
     final targetConfig = allConfigs.firstWhere(
       (c) => c.uuid == targetListUuid,
       orElse: () => allConfigs.first,
@@ -252,7 +261,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   void _showSettingsDialog(BuildContext context, ListConfig config) {
-    final allConfigs = ref.read(listConfigsProvider).value ?? [];
+    final allConfigs = ref.read(listConfigsProvider).valueOrNull ?? [];
     final isDeletable =
         widget.cardListConfig?.isListDeletable?.call(config) ?? false;
 
@@ -309,10 +318,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final currentConfig = ref.watch(currentListConfigProvider);
     final currentItems = ref.watch(itemsForCurrentListProvider);
-    final allConfigs = ref.watch(listConfigsProvider).value ?? [];
+    final allConfigs = ref.watch(listConfigsProvider).valueOrNull ?? [];
     final itemCache = ref.watch(itemCacheProvider);
     final itemToListIndex = ref.watch(itemToListIndexProvider);
-    final counts = ref.watch(listCountsProvider).value ?? {};
+    final counts = ref.watch(listCountsProvider).valueOrNull ?? {};
     final currentListId = ref.watch(currentListIdProvider);
     final expandedItemId = ref.watch(expandedItemIdProvider);
     final navigatedItemId = ref.watch(navigatedItemIdProvider);
@@ -357,7 +366,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
                 const SizedBox(height: 16),
                 ElevatedButton.icon(
-                  onPressed: () => ref.invalidate(listConfigsProvider),
+                  onPressed: _retryFromStart,
                   icon: const Icon(Icons.refresh),
                   label: const Text('Retry'),
                 ),
@@ -811,7 +820,7 @@ class _CompanySelector extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final contexts = ref.watch(dataContextsProvider).value ?? [];
+    final contexts = ref.watch(dataContextsProvider).valueOrNull ?? [];
     final currentContext = ref.watch(currentContextProvider);
 
     if (contexts.isEmpty) return const SizedBox.shrink();
