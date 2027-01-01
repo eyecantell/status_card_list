@@ -20,7 +20,7 @@ class GatedDataSource extends InMemoryDataSource {
 
   final _calls = <String, int>{};
   final _gates = <String, Completer<void>>{};
-  Completer<void>? _answerGate;
+  final _answerGates = <Completer<void>>[];
 
   /// When set, how many items a page holds; without it one holds them all.
   int? pageSize;
@@ -35,7 +35,12 @@ class GatedDataSource extends InMemoryDataSource {
 
   /// Holds the answer of the next [loadItems], which is read at once, so that
   /// it is out of date if the data changes before the completer completes.
-  Completer<void> holdNextAnswer() => _answerGate = Completer<void>();
+  /// Called again before that load, it holds the one after.
+  Completer<void> holdNextAnswer() {
+    final gate = Completer<void>();
+    _answerGates.add(gate);
+    return gate;
+  }
 
   Future<void> _enter(String method) async {
     _calls[method] = calls(method) + 1;
@@ -51,8 +56,7 @@ class GatedDataSource extends InMemoryDataSource {
     String? searchQuery,
   }) async {
     await _enter('loadItems');
-    final answerGate = _answerGate;
-    _answerGate = null;
+    final answerGate = _answerGates.isEmpty ? null : _answerGates.removeAt(0);
     final page = await super.loadItems(
       listId: listId,
       sortMode: sortMode,
