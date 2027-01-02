@@ -173,7 +173,8 @@ class KanbanColumnNotifier
   }
 
   /// Moves an item to another place in this column. Returns false when that was
-  /// not saved; the order is then as if the item had not been moved.
+  /// not saved; the order is then as if the item had not been moved. Where the
+  /// column was being loaded meanwhile, it is loaded again after the save.
   Future<bool> reorderItem(int oldIndex, int newIndex) async {
     final items = state.valueOrNull ?? [];
     if (oldIndex >= items.length) return true;
@@ -214,7 +215,17 @@ class KanbanColumnNotifier
       }
     }
     order.saving--;
-    if (order.saving == 0 && identical(_order, order)) _order = null;
+    if (saved) order.hasSaved = true;
+    if (order.saving == 0) {
+      // A load that ran meanwhile, over by now or not, may have been answered
+      // before the save, and so bring the old order.
+      final loaded = isLoadUnderWay || !identical(_order, order);
+      if (identical(_order, order)) _order = null;
+      // With no build, the next one is yet to load.
+      if (order.hasSaved && loaded && _currentBuild != null && !switched()) {
+        ref.invalidateSelf();
+      }
+    }
     // Invalidate list view cache so it picks up new positions
     if (saved && !switched()) ref.invalidate(itemsProvider);
     return saved;
@@ -252,6 +263,9 @@ class _ColumnOrder {
 
   /// How many places are being saved.
   int saving = 0;
+
+  /// Whether one of them was saved.
+  bool hasSaved = false;
 
   List<String> now() {
     final ids = [..._before];

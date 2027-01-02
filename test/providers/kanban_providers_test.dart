@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:status_card_list/models/item.dart';
 import 'package:status_card_list/providers/actions_provider.dart';
 import 'package:status_card_list/providers/data_source_provider.dart';
 import 'package:status_card_list/providers/items_provider.dart';
@@ -181,6 +182,127 @@ void main() {
         expect(ids(), ['1', '3']);
       });
     }
+  });
+
+  group('a place saved around a load', () {
+    late ProviderSubscription<AsyncValue<List<Item>>> column;
+    List<String> ids() => [
+          for (final item in column.read().requireValue) item.id,
+        ];
+    KanbanColumnNotifier notifier() =>
+        container.read(kanbanItemsProvider(source.defaultListId).notifier);
+
+    /// Starts a load whose answer, read at once, has the order of now.
+    Future<Completer<void>> startLoad({required bool refreshes}) async {
+      final answer = source.holdNextAnswer();
+      if (refreshes) {
+        unawaited(notifier().refresh());
+      } else {
+        container.invalidate(kanbanItemsProvider(source.defaultListId));
+      }
+      await settle();
+      return answer;
+    }
+
+    setUp(() async {
+      column = container.listen(
+          kanbanItemsProvider(source.defaultListId), (_, __) {});
+      await settle();
+      expect(ids(), ['1', '2', '3']);
+    });
+
+    for (final refreshes in [false, true]) {
+      final load = refreshes ? 'refresh' : 'load';
+
+      test('before a $load ends is there when both are over', () async {
+        final answer = await startLoad(refreshes: refreshes);
+        expect(await notifier().reorderItem(0, 3), isTrue);
+        answer.complete();
+        await settle();
+        expect(ids(), ['2', '3', '1']);
+      });
+
+      test('after a $load ends is there when both are over', () async {
+        final answer = await startLoad(refreshes: refreshes);
+        final gate = source.holdNext('updateItemPosition');
+        final drag = notifier().reorderItem(0, 3);
+        answer.complete();
+        await settle();
+        gate.complete();
+        expect(await drag, isTrue);
+        await settle();
+        expect(ids(), ['2', '3', '1']);
+      });
+
+      test('after a $load that started during the save is there too', () async {
+        final gate = source.holdNext('updateItemPosition');
+        final drag = notifier().reorderItem(0, 3);
+        final answer = await startLoad(refreshes: refreshes);
+        answer.complete();
+        await settle();
+        gate.complete();
+        expect(await drag, isTrue);
+        await settle();
+        expect(ids(), ['2', '3', '1']);
+      });
+    }
+
+    test('is there where a later one is refused', () async {
+      final answer = await startLoad(refreshes: false);
+      final gate = source.holdNext('updateItemPosition');
+      final first = notifier().reorderItem(0, 3);
+      final refusal = source.holdNext('updateItemPosition');
+      final second = notifier().reorderItem(0, 2);
+      gate.complete();
+      expect(await first, isTrue);
+      answer.complete();
+      await settle();
+      refusal.completeError(StateError('refused'));
+      expect(await second, isFalse);
+      await settle();
+      expect(ids(), ['2', '3', '1']);
+    });
+
+    test('loads the column once more, and not at all without that load',
+        () async {
+      var loads = source.calls('loadItems');
+      await notifier().reorderItem(0, 3);
+      await settle();
+      expect(source.calls('loadItems'), loads);
+
+      final answer = await startLoad(refreshes: false);
+      loads = source.calls('loadItems');
+      await notifier().reorderItem(0, 3);
+      answer.complete();
+      await settle();
+      expect(source.calls('loadItems'), loads + 1);
+    });
+
+    test('loads nothing when it is refused', () async {
+      final answer = await startLoad(refreshes: false);
+      final loads = source.calls('loadItems');
+      source
+          .holdNext('updateItemPosition')
+          .completeError(StateError('refused'));
+      expect(await notifier().reorderItem(0, 3), isFalse);
+      answer.complete();
+      await settle();
+      expect(source.calls('loadItems'), loads);
+      expect(ids(), ['1', '2', '3']);
+    });
+
+    test('loads nothing when its column is gone', () async {
+      await startLoad(refreshes: false);
+      final gate = source.holdNext('updateItemPosition');
+      final drag = notifier().reorderItem(0, 3);
+      column.close();
+      await settle();
+      final loads = source.calls('loadItems');
+      gate.complete();
+      expect(await drag, isTrue);
+      await settle();
+      expect(source.calls('loadItems'), loads);
+    });
   });
 
   test('a move that finishes while its column loads loads the column again',
