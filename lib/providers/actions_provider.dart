@@ -80,10 +80,13 @@ class CardListActions {
     if (oldIndex < items.length) {
       final adjustedNew = oldIndex < newIndex ? newIndex - 1 : newIndex;
       final switched = contextSwitchCheck(_ref.read(contextVersion.notifier));
+      final itemId = items[oldIndex].id;
       await ds.updateItemPosition(
         listId: listId,
-        itemId: items[oldIndex].id,
-        newPosition: adjustedNew,
+        itemId: itemId,
+        newPosition: _ref
+            .read(itemsProvider.notifier)
+            .placeInList(itemId, adjustedNew),
       );
       // The new context has nothing of this to show
       if (switched()) return;

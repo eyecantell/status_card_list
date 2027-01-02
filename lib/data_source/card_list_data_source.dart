@@ -27,6 +27,10 @@ abstract class CardListDataSource {
   });
 
   /// Update item position within a list (for drag-to-reorder).
+  /// [newPosition] is the index the item gets among the items that [loadItems]
+  /// gives for the list in manual order with no search. A data source that
+  /// leaves items out of those, such as by a filter of its own, has to work out
+  /// the place among all items itself.
   Future<void> updateItemPosition({
     required String listId,
     required String itemId,

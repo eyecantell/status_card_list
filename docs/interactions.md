@@ -36,7 +36,9 @@ After a swipe, a snackbar appears with an **Undo** button (5-second timeout).
 
 **Long press** a card (hold for ~500ms), then drag to reorder it within the list. This uses Flutter's `ReorderableDelayedDragStartListener` — a quick tap-and-drag won't work, you must hold first.
 
-This works only while the list is in **Manual** order: choose it in the sort menu first. In any other sort order a long press moves nothing, since a place among the sorted cards says nothing of the place in the manual order. The board, where a list has a column there, always shows the manual order, so its cards can be reordered there whatever the list view's sort order is.
+This works only while the list is in **Manual** order: choose it in the sort menu first. In any other sort order a long press moves nothing, since a place among the sorted cards says nothing of the place in the manual order. Nor can a card be dragged while a search is on, or until the whole list is back after one, and a second drag does nothing until the cards have loaded again after the first.
+
+The board, where a list has a column there, always shows the manual order, so its cards can be reordered there whatever the list view's sort order is.
 
 An app whose sort options leave out `'manual'` has no way to choose it, so a list that starts in another order can then be reordered only on the board, if it has a column there.
 
