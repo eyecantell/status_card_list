@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:status_card_list/models/item.dart';
 import 'package:status_card_list/providers/actions_provider.dart';
+import 'package:status_card_list/providers/context_provider.dart';
 import 'package:status_card_list/providers/data_source_provider.dart';
 import 'package:status_card_list/providers/items_provider.dart';
 import 'package:status_card_list/providers/kanban_providers.dart';
@@ -276,9 +277,66 @@ void main() {
       answer.complete();
       await settle();
       expect(source.calls('loadItems'), loads + 1);
+
+      await notifier().reorderItem(0, 3);
+      await settle();
+      expect(source.calls('loadItems'), loads + 1);
+    });
+
+    for (final refused in [false, true]) {
+      test(
+          'leaves a later one alone that is being saved, and then '
+          '${refused ? 'refused' : 'saved'}', () async {
+        final answer = await startLoad(refreshes: false);
+        final gate = source.holdNext('updateItemPosition');
+        final first = notifier().reorderItem(0, 3);
+        answer.complete();
+        await settle();
+        expect(ids(), ['1', '2', '3']);
+        final laterGate = source.holdNext('updateItemPosition');
+        final later = notifier().reorderItem(2, 0);
+        expect(ids(), ['3', '1', '2']);
+
+        final loads = source.calls('loadItems');
+        gate.complete();
+        expect(await first, isTrue);
+        await settle();
+        expect(source.calls('loadItems'), loads);
+        expect(ids(), ['3', '1', '2']);
+
+        refused
+            ? laterGate.completeError(StateError('refused'))
+            : laterGate.complete();
+        expect(await later, !refused);
+        await settle();
+        expect(source.calls('loadItems'), loads + 1);
+        expect(ids(), refused ? ['2', '3', '1'] : ['3', '2', '1']);
+      });
+    }
+
+    test('loads nothing after a context switch, nor holds a load back there',
+        () async {
+      await startLoad(refreshes: false);
+      final gate = source.holdNext('updateItemPosition');
+      final old = notifier().reorderItem(0, 3);
+      container.read(contextVersion.notifier).state++;
+      await settle();
+
+      final answer = await startLoad(refreshes: false);
+      expect(await notifier().reorderItem(0, 2), isTrue);
+      answer.complete();
+      await settle();
+      expect(ids(), ['2', '1', '3']);
+
+      final loads = source.calls('loadItems');
+      gate.complete();
+      expect(await old, isTrue);
+      await settle();
+      expect(source.calls('loadItems'), loads);
     });
 
     test('loads nothing when it is refused', () async {
+      await notifier().reorderItem(0, 1);
       final answer = await startLoad(refreshes: false);
       final loads = source.calls('loadItems');
       source
