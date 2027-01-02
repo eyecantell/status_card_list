@@ -86,6 +86,12 @@ class GatedDataSource extends InMemoryDataSource {
   }
 
   @override
+  Future<Map<String, dynamic>> getStatus() async {
+    await _enter('getStatus');
+    return super.getStatus();
+  }
+
+  @override
   Future<void> updateList(String listId, ListConfig config) async {
     await _enter('updateList');
     await super.updateList(listId, config);

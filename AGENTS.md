@@ -123,6 +123,7 @@ dataSourceProvider (must be overridden in ProviderScope)
     ├── itemCacheProvider (cross-list item cache, StateProvider)
     ├── itemToListIndexProvider (item→list mapping, StateProvider)
     ├── listCountsProvider (per-list item counts via getStatus(), FutureProvider)
+    ├── shownListCountsProvider (those counts, without the ones of a context left behind; what the UI reads)
     └── actionsProvider (moveItem, undoMove, reorderItems, loadItemDetail)
 ```
 
@@ -152,7 +153,7 @@ lib/
 │   ├── data_source_provider.dart    # Must be overridden in ProviderScope
 │   ├── kanban_providers.dart        # The board: columns in stage order, and each column's items
 │   ├── view_mode_provider.dart      # List view or board view
-│   ├── items_provider.dart          # itemsProvider, itemCacheProvider, itemToListIndexProvider, itemMapProvider, listCountsProvider
+│   ├── items_provider.dart          # itemsProvider, itemCacheProvider, itemToListIndexProvider, itemMapProvider, listCountsProvider, shownListCountsProvider
 │   ├── lists_provider.dart          # listConfigsProvider, currentListIdProvider, currentListConfigProvider
 │   ├── actions_provider.dart        # CardListActions: moveItem, undoMove, reorderItems, loadItemDetail
 │   ├── navigation_provider.dart     # navigateToItem (switch list + scroll + highlight + detail load)

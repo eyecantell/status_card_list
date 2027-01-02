@@ -39,7 +39,7 @@ class DrawerMenu extends ConsumerWidget {
     final contexts = ref.watch(dataContextsProvider).valueOrNull ?? [];
     final currentContext = ref.watch(currentContextProvider);
     final themeMode = ref.watch(themeModeProvider);
-    final counts = ref.watch(listCountsProvider).valueOrNull ?? {};
+    final counts = ref.watch(shownListCountsProvider);
 
     return Drawer(
       child: ListView(
