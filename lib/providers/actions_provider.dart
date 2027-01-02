@@ -57,10 +57,13 @@ class CardListActions {
     final source = kanbanItemsProvider(fromListId);
     if (_ref.exists(source)) {
       final column = _ref.read(source);
+      final notifier = _ref.read(source.notifier);
       // At once: the card must not show in both columns.
-      if (column is AsyncData) _ref.read(source.notifier).removeItem(itemId);
+      if (column is AsyncData) notifier.removeItem(itemId);
       // A load under way may have been answered before the move.
-      if (column is! AsyncData || column.isLoading) _ref.invalidate(source);
+      if (column is! AsyncData || column.isLoading || notifier.isLoadUnderWay) {
+        _ref.invalidate(source);
+      }
     }
     // Asked first, since a debug build creates, and so loads, what it is told
     // to invalidate.

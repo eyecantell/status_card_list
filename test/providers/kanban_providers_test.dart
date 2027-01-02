@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:status_card_list/providers/actions_provider.dart';
@@ -203,6 +205,59 @@ void main() {
             .requireValue
             .map((i) => i.id),
         ['2', '3']);
+  });
+
+  for (final refreshes in [false, true]) {
+    test(
+        'a card moved after a drag made during a '
+        '${refreshes ? 'refresh' : 'load'} does not come back', () async {
+      final lists = (await source.loadLists()).map((c) => c.uuid).toList();
+      final provider = kanbanItemsProvider(lists[0]);
+      List<String> ids() => [
+            for (final item in container.read(provider).requireValue) item.id,
+          ];
+      // Every order the column shows once the card is gone
+      final shown = <List<String>>[];
+      container.listen(itemsProvider, (_, __) {});
+      container.listen(provider, (_, __) => shown.add(ids()));
+      await settle();
+
+      // Read at once, so it still has the card
+      final answer = source.holdNextAnswer();
+      if (refreshes) {
+        unawaited(container.read(provider.notifier).refresh());
+      } else {
+        container.invalidate(provider);
+      }
+      await settle();
+      expect(container.read(provider).isLoading, isTrue);
+      final drag = container.read(provider.notifier).reorderItem(0, 3);
+      expect(container.read(provider).isLoading, isFalse);
+      expect(await drag, isTrue);
+      await container.read(actionsProvider).moveItem('2', lists[0], lists[1]);
+      shown.clear();
+      answer.complete();
+      await settle();
+      expect(shown, everyElement(['3', '1']));
+      expect(ids(), ['3', '1']);
+      expect(container.read(provider).isLoading, isFalse);
+    });
+  }
+
+  test('a move after a drag with no load under way loads no column again',
+      () async {
+    final lists = (await source.loadLists()).map((c) => c.uuid).toList();
+    final provider = kanbanItemsProvider(lists[0]);
+    container.listen(itemsProvider, (_, __) {});
+    container.listen(provider, (_, __) {});
+    await settle();
+    await container.read(provider.notifier).reorderItem(0, 3);
+    await settle();
+    final before = source.calls('loadItems');
+    await container.read(actionsProvider).moveItem('2', lists[0], lists[1]);
+    await settle();
+    expect(container.read(provider).requireValue.map((i) => i.id), ['3', '1']);
+    expect(source.calls('loadItems'), before);
   });
 
   test('a move with no board on screen loads no column', () async {

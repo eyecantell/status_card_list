@@ -37,6 +37,13 @@ class KanbanColumnNotifier
   /// Set while places in this column are being saved.
   _ColumnOrder? _order;
 
+  /// The last load, until it is over.
+  Object? _lastLoad;
+
+  /// Whether a load is under way. The state does not always say so: a change
+  /// made here meanwhile, such as a drag, ends its loading state.
+  bool get isLoadUnderWay => _lastLoad != null;
+
   /// The [contextVersion] of the first build.
   int? _firstVersion;
 
@@ -74,6 +81,15 @@ class KanbanColumnNotifier
   /// Loads the items. Since a switch the list may be one of the old context's,
   /// on a board about to go: then only if the new context has it.
   Future<List<Item>> _loadIfListed() async {
+    final load = _lastLoad = Object();
+    try {
+      return await _loadListed();
+    } finally {
+      if (identical(_lastLoad, load)) _lastLoad = null;
+    }
+  }
+
+  Future<List<Item>> _loadListed() async {
     if (_version != _firstVersion) {
       final build = _currentBuild;
       final lists = await _lists();
