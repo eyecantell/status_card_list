@@ -25,6 +25,9 @@ class GatedDataSource extends InMemoryDataSource {
   /// When set, how many items a page holds; without it one holds them all.
   int? pageSize;
 
+  /// What the last [loadItems] searched for, which finds every item here.
+  String? lastSearch;
+
   /// How many times [method] was called.
   int calls(String method) => _calls[method] ?? 0;
 
@@ -55,6 +58,7 @@ class GatedDataSource extends InMemoryDataSource {
     int offset = 0,
     String? searchQuery,
   }) async {
+    lastSearch = searchQuery;
     await _enter('loadItems');
     final answerGate = _answerGates.isEmpty ? null : _answerGates.removeAt(0);
     final page = await super.loadItems(

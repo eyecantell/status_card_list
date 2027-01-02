@@ -64,6 +64,162 @@ void main() {
     expect(shown(), contains('1'));
   });
 
+  group('a next page', () {
+    Future<void> openPaged() async {
+      source.pageSize = 1;
+      await open(first);
+      await items.loadMore();
+      expect(shown(), ['1', '2']);
+    }
+
+    Future<void> hideAll(bool isHidden) async {
+      for (final list in await source.loadLists()) {
+        await source.updateList(list.uuid, list.copyWith(isHidden: isHidden));
+      }
+      await container.read(listConfigsProvider.notifier).refresh();
+      await settle();
+    }
+
+    for (final pageFirst in [true, false]) {
+      test('asked for during a reload that ends '
+          '${pageFirst ? 'after' : 'before'} it leaves no gap', () async {
+        await openPaged();
+        final reload = source.holdNextAnswer();
+        items.refresh();
+        await settle();
+        final page = source.holdNextAnswer();
+        items.loadMore();
+        await settle();
+        for (final gate in pageFirst ? [page, reload] : [reload, page]) {
+          gate.complete();
+          await settle();
+        }
+        expect(shown(), ['1']);
+        expect(container.read(itemsLoadingMoreProvider), isFalse);
+
+        await items.loadMore();
+        await items.loadMore();
+        expect(shown(), ['1', '2', '3']);
+      });
+    }
+
+    test('asked for as a refresh is, is not asked for', () async {
+      await openPaged();
+      final loads = source.calls('loadItems');
+      items.refresh();
+      items.loadMore();
+      await settle();
+      expect(source.calls('loadItems'), loads + 1);
+      expect(shown(), ['1']);
+    });
+
+    test('can be asked for after a reload that failed', () async {
+      await openPaged();
+      final gate = source.holdNext('loadItems');
+      final reload = items.refresh();
+      await settle();
+      gate.completeError(StateError('refused'));
+      await reload;
+      expect(container.read(itemsProvider).hasError, isTrue);
+      await items.refresh();
+      await items.loadMore();
+      expect(shown(), ['1', '2']);
+    });
+
+    for (final what in ['list', 'search']) {
+      test('goes on from a linked card after another $what failed to load',
+          () async {
+        source.pageSize = 1;
+        for (final list in await source.loadLists()) {
+          await source.updateList(list.uuid, list.copyWith(sortMode: 'manual'));
+        }
+        if (what == 'search') {
+          container.read(searchQueryProvider.notifier).state = 'Task';
+        }
+        await open(first);
+        expect(container.read(itemsHasMoreProvider), isTrue);
+        final listId = what == 'list' ? second : first;
+        container.read(currentListIdProvider.notifier).state = listId;
+        container.read(searchQueryProvider.notifier).state = null;
+        final all = (await source.loadItems(listId: listId)).totalCount;
+        final gate = source.holdNext('loadItems');
+        final reload = items.refresh();
+        await settle();
+        gate.completeError(StateError('refused'));
+        await reload;
+        final linked = await source.loadItemDetail('5');
+        items.injectItem(linked);
+        // No page has given the place of any card yet, so none can be dragged.
+        expect(items.holdsManualOrderOf(listId), isFalse);
+
+        for (var i = 0; i < all; i++) {
+          await items.loadMore();
+          expect(source.lastSearch, isNull);
+        }
+        source.pageSize = null;
+        final inList =
+            (await source.loadItems(listId: listId)).items.map((i) => i.id);
+        expect(inList, hasLength(all));
+        expect(shown(), unorderedEquals({'5', ...inList}));
+        expect(items.holdsManualOrderOf(listId), isTrue);
+      });
+    }
+
+    test('from before a reload leaves the spinner of a newer one', () async {
+      await openPaged();
+      final old = source.holdNextAnswer();
+      items.loadMore();
+      await settle();
+      await items.refresh();
+      final newer = source.holdNextAnswer();
+      items.loadMore();
+      await settle();
+      expect(container.read(itemsLoadingMoreProvider), isTrue);
+
+      old.complete();
+      await settle();
+      expect(container.read(itemsLoadingMoreProvider), isTrue);
+      final loads = source.calls('loadItems');
+      items.loadMore();
+      expect(source.calls('loadItems'), loads);
+
+      newer.complete();
+      await settle();
+      expect(container.read(itemsLoadingMoreProvider), isFalse);
+      expect(shown(), ['1', '2']);
+    });
+
+    test('goes on in the order of the cards held', () async {
+      await openPaged();
+      final config = (await source.loadLists()).first;
+      await source.updateList(first, config.copyWith(sortMode: 'dateDescending'));
+      await container.read(listConfigsProvider.notifier).refresh();
+      await settle();
+      expect(container.read(currentListConfigProvider)!.sortMode,
+          'dateDescending');
+      await items.loadMore();
+      expect(shown(), ['1', '2', '3']);
+    });
+
+    test('under way when the last list is hidden leaves no spinner', () async {
+      await openPaged();
+      final gate = source.holdNextAnswer();
+      items.loadMore();
+      await settle();
+      await hideAll(true);
+      expect(shown(), isEmpty);
+      expect(container.read(itemsLoadingMoreProvider), isFalse);
+
+      gate.complete();
+      await settle();
+      expect(shown(), isEmpty);
+      await hideAll(false);
+      expect(shown(), ['1']);
+      await items.loadMore();
+      expect(shown(), ['1', '2']);
+    });
+  });
+
   test('refreshes that wait on one load share the next', () async {
     await open(second);
     final underWay = source.holdNextAnswer();

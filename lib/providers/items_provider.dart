@@ -67,6 +67,9 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   /// Whether [_lastLoad] has yet to start.
   bool _loadQueued = false;
 
+  /// Whether a fresh load is under way.
+  bool _loading = false;
+
   /// Whether a load has started and has yet to choose its list.
   bool _choosingList = false;
 
@@ -88,14 +91,16 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   final Set<String> _removedIds = {};
 
   /// The list whose items are held, the sort order they came in, and what was
-  /// searched for, which is empty without a search.
+  /// searched for, which is empty without a search. After a load that failed,
+  /// what that load asked for: a next page then starts from there.
   (String, String, String)? _held;
 
   /// Whether the items held were loaded for [listId] in its manual order, and
   /// not as the results of a search. In any other case an item's index here
-  /// says nothing of its place in that order.
+  /// says nothing of its place in that order. Nor does it while no page has
+  /// given any, as after a load that failed.
   bool holdsManualOrderOf(String listId) =>
-      _held == (listId, SortOption.manual.id, '');
+      _held == (listId, SortOption.manual.id, '') && _listOrder.isNotEmpty;
 
   /// The place in the list for the item with [itemId] when it is put at [index]
   /// among the other items held: just after the item above it there. An injected
@@ -122,8 +127,10 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
     // switch disposed this notifier; its replacement loads.
     if (!mounted) return;
     final generation = ++_loadGeneration;
+    _loading = true;
     _choosingList = true;
     _removedIds.clear();
+    (String, String, String)? asked;
     try {
       // A loadMore() whose notifier was replaced while it waited leaves this
       // true, and one still under way is out of date now.
@@ -186,6 +193,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       final sortMode = currentConfig?.sortMode ?? 'manual';
 
       final searchQuery = _ref.read(searchQueryProvider);
+      asked = (currentListId, sortMode, searchQuery ?? '');
 
       final page = await _dataSource.loadItems(
         listId: currentListId,
@@ -197,7 +205,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       // replacement notifier has its own load, and writing here would throw.
       if (!mounted || generation != _loadGeneration) return;
       final items = _withoutRemoved(page.items);
-      _held = (currentListId, sortMode, searchQuery ?? '');
+      _held = asked;
       _listOrder = [for (final item in items) item.id];
       state = AsyncValue.data(items);
       _ref.read(itemsTotalCountProvider.notifier).state = page.totalCount;
@@ -205,8 +213,11 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       _updateCaches(items, currentListId);
     } catch (e, stack) {
       if (!mounted || generation != _loadGeneration) return;
+      _held = asked;
       _listOrder = [];
       state = AsyncValue.error(e, stack);
+    } finally {
+      _loading = false;
     }
   }
 
@@ -247,23 +258,28 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   /// No-op while another load is in flight, when there is nothing more to
   /// load, or when the current state is not data (loading/error).
   Future<void> loadMore() async {
+    // A fresh load puts its first page in the place of the pages held, which
+    // this page would follow.
+    if (_loading || _loadQueued) return;
     final current = state.valueOrNull;
     if (current == null) return;
     if (!_ref.read(itemsHasMoreProvider)) return;
     if (_ref.read(itemsLoadingMoreProvider)) return;
 
+    // The page goes on from those held, so it is asked for as they were: the
+    // lists can have come with another sort order since.
+    final held = _held;
+    final currentListId = _ref.read(currentListIdProvider);
+    if (held == null || held.$1 != currentListId) return;
+    final (_, sortMode, searchQuery) = held;
+
     _ref.read(itemsLoadingMoreProvider.notifier).state = true;
     final generation = _loadGeneration;
     try {
-      final currentListId = _ref.read(currentListIdProvider);
-      final sortMode =
-          _ref.read(currentListConfigProvider)?.sortMode ?? 'manual';
-      final searchQuery = _ref.read(searchQueryProvider);
-
       final page = await _dataSource.loadItems(
         listId: currentListId,
         sortMode: sortMode,
-        searchQuery: searchQuery,
+        searchQuery: searchQuery.isEmpty ? null : searchQuery,
         // Injected items (deep-link navigation) aren't part of the server's
         // ordering — don't let them shift the page offset.
         offset: _listOrder.length,
@@ -296,9 +312,10 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
     } catch (_) {
       // Keep what's loaded; the footer button remains for a manual retry.
     } finally {
-      // Guard: after disposal, _ref reads throw (and _doLoad's reset above
-      // covers clearing the flag for the replacement notifier).
-      if (mounted) {
+      // After disposal _ref reads throw, and the replacement notifier clears
+      // the flag. So does what made this page out of date, and the flag can be
+      // that of a newer page by now.
+      if (mounted && generation == _loadGeneration) {
         _ref.read(itemsLoadingMoreProvider.notifier).state = false;
       }
     }
@@ -326,6 +343,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
     state = const AsyncValue.data([]);
     _ref.read(itemsTotalCountProvider.notifier).state = 0;
     _ref.read(itemsHasMoreProvider.notifier).state = false;
+    _ref.read(itemsLoadingMoreProvider.notifier).state = false;
   }
 
   /// Loads the list that is shown, or holds no items where there is none. A
