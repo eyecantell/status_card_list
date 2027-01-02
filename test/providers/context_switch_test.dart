@@ -164,6 +164,56 @@ void main() {
       expect(source.calls('loadItems'), before);
       expect(container.read(itemsLoadingMoreProvider), isTrue);
     });
+
+    for (final fails in [false, true]) {
+      test('a next page that ${fails ? 'fails' : 'returns'} after the switch '
+          'leaves the new context loaded', () async {
+        source.pageSize = 1;
+        container.listen(itemsProvider, (_, __) {});
+        await settle();
+        final gate = source.holdNext('loadItems');
+        final call = container.read(itemsProvider.notifier).loadMore();
+        expect(container.read(itemsLoadingMoreProvider), isTrue);
+
+        source.pageSize = 2;
+        resetContextStateIn(container, defaultListId: source.defaultListId);
+        await settle();
+        final after = container.read(itemsProvider);
+        expect(after.requireValue, hasLength(2));
+        expect(container.read(itemsLoadingMoreProvider), isFalse);
+
+        fails ? gate.completeError(StateError('refused')) : gate.complete();
+        await call;
+        expect(container.read(itemsProvider), same(after));
+
+        await container.read(itemsProvider.notifier).loadMore();
+        expect(container.read(itemsProvider).requireValue.length,
+            greaterThan(2));
+        await container.read(itemsProvider.notifier).refresh();
+        expect(container.read(itemsProvider).requireValue, hasLength(2));
+      });
+    }
+
+    test('an error as the first load starts does not fail the next', () async {
+      var broken = true;
+      final container = ProviderContainer(
+        overrides: [
+          dataSourceProvider.overrideWithValue(source),
+          itemsLoadingMoreProvider.overrideWith(
+            (ref) => broken ? throw StateError('broken') : false,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(itemsProvider, (_, __) {});
+      await settle();
+      expect(container.read(itemsProvider).hasError, isTrue);
+
+      broken = false;
+      container.invalidate(itemsLoadingMoreProvider);
+      await container.read(itemsProvider.notifier).refresh();
+      expect(container.read(itemsProvider).requireValue, isNotEmpty);
+    });
   });
 
   group('KanbanColumnNotifier', () {
