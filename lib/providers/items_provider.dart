@@ -124,10 +124,17 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
     final generation = ++_loadGeneration;
     _choosingList = true;
     _removedIds.clear();
-    // Clear a possibly-stuck loading-more flag (e.g. a loadMore() orphaned by
-    // a company switch disposing the previous notifier mid-flight).
-    _ref.read(itemsLoadingMoreProvider.notifier).state = false;
     try {
+      // A loadMore() whose notifier was replaced while it waited leaves this
+      // true, and one still under way is out of date now.
+      if (_ref.read(itemsLoadingMoreProvider)) {
+        // The first load runs while this provider is created, when it may not
+        // write to another.
+        await Future<void>.value();
+        if (!mounted) return;
+        _ref.read(itemsLoadingMoreProvider.notifier).state = false;
+      }
+
       if (_ref.read(currentListIdProvider).isEmpty &&
           !_ref.read(currentListIsNotShownProvider)) {
         _choosingList = false;
@@ -157,8 +164,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
 
       if (_ref.read(currentListIsNotShownProvider) ||
           _ref.read(noListIsShownProvider)) {
-        // The first load runs while this provider is created, when it may not
-        // write to another.
+        // Not while this provider is created, as above.
         await Future<void>.value();
         if (!mounted) return;
         if (_ref.read(currentListIsNotShownProvider)) {

@@ -188,6 +188,29 @@ void main() {
     expect(find.byType(Drawer), findsNothing);
   });
 
+  testWidgets('a company picked while a next page loads shows its cards',
+      (tester) async {
+    final nextPage = source.nextPage = Completer<void>();
+    await show(tester);
+    container.read(itemsProvider.notifier).loadMore();
+    await tester.pump();
+    expect(container.read(itemsLoadingMoreProvider), isTrue);
+
+    source.nextPage = null;
+    await tester.tap(find.byTooltip('Switch company'));
+    // The spinner of the next page never settles.
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('B').last);
+    await tester.pumpAndSettle();
+    expect(source.context, 'b');
+    expect(find.byType(StatusCard), findsWidgets);
+
+    nextPage.complete();
+    await tester.pumpAndSettle();
+    expect(container.read(itemsProvider).requireValue, hasLength(3));
+  });
+
   testWidgets("the failed screen's drawer is the app's, without a new list",
       (tester) async {
     source.failing.add('lists');

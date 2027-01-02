@@ -114,9 +114,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// Loads all that the screen needs again: what stopped the lists may have
   /// stopped the rest, and the cards wait for the lists to know their order.
   void _retryFromStart() {
-    // A next page under way leaves this true, and the new notifier may not
-    // write to it while it is created (TD-011).
-    ref.read(itemsLoadingMoreProvider.notifier).state = false;
     ref.invalidate(listConfigsProvider);
     ref.invalidate(itemsProvider);
     ref.invalidate(listCountsProvider);
