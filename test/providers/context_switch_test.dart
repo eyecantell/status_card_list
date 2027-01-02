@@ -360,6 +360,58 @@ void main() {
     });
   });
 
+  group('shownListCountsProvider', () {
+    test('has none of the old context when first read after the switch',
+        () async {
+      container.listen(listCountsProvider, (_, __) {});
+      await settle();
+      final old = container.read(listCountsProvider).requireValue;
+      expect(old, isNotEmpty);
+
+      final gate = source.holdNext('getStatus');
+      container.read(contextVersion.notifier).state++;
+      container.invalidate(listCountsProvider);
+      await settle();
+      expect(container.read(listCountsProvider).value, same(old));
+      expect(container.read(shownListCountsProvider), isEmpty);
+
+      gate.complete();
+      await settle();
+      expect(container.read(shownListCountsProvider), old);
+    });
+
+    test("shows what an app's own listCountsProvider returns", () async {
+      final app = ProviderContainer(overrides: [
+        listCountsProvider.overrideWith((ref) async => {'list': 7}),
+      ]);
+      addTearDown(app.dispose);
+      app.listen(shownListCountsProvider, (_, __) {});
+      await settle();
+      expect(app.read(shownListCountsProvider), {'list': 7});
+      app.read(contextVersion.notifier).state++;
+      expect(app.read(shownListCountsProvider), {'list': 7});
+    });
+
+    testWidgets("the screen shows an app's own counts from a nested scope",
+        (tester) async {
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: ProviderScope(
+          overrides: [
+            listCountsProvider.overrideWith(
+              (ref) async => {source.defaultListId: 77},
+            ),
+          ],
+          child: const MaterialApp(home: HomeScreen()),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('(77)'), findsOneWidget);
+    });
+  });
+
   // The real screen, showing the board, in each of the two ways contexts can
   // name their lists.
   group('HomeScreen on the board', () {

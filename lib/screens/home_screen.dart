@@ -385,7 +385,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final allConfigs = ref.watch(listConfigsProvider).valueOrNull ?? [];
     final itemCache = ref.watch(itemCacheProvider);
     final itemToListIndex = ref.watch(itemToListIndexProvider);
-    final counts = ref.watch(listCountsProvider).valueOrNull ?? {};
+    final counts = ref.watch(shownListCountsProvider);
     final currentListId = ref.watch(currentListIdProvider);
     final expandedItemId = ref.watch(expandedItemIdProvider);
     final navigatedItemId = ref.watch(navigatedItemIdProvider);

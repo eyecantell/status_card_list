@@ -4,6 +4,7 @@ import '../models/item.dart';
 import '../models/list_config.dart';
 import '../models/sort_option.dart';
 import '../data_source/card_list_data_source.dart';
+import 'context_provider.dart';
 import 'data_source_provider.dart';
 import 'lists_provider.dart';
 
@@ -48,12 +49,33 @@ final itemToListIndexProvider = StateProvider<Map<String, String>>((ref) => {});
 
 /// Provider for item counts per list, fetched via getStatus().
 /// Lightweight alternative to loading all items just for counts.
+///
+/// While it loads, and after a load that fails, it keeps the last counts, those
+/// of another context included. To show counts, watch [shownListCountsProvider].
 final listCountsProvider = FutureProvider<Map<String, int>>((ref) async {
   final dataSource = ref.watch(dataSourceProvider);
+  final version = ref.read(contextVersion);
   final status = await dataSource.getStatus();
-  final counts = status['counts'] as Map<String, dynamic>? ?? {};
-  return counts.map((key, value) => MapEntry(key, value as int));
+  final raw = status['counts'] as Map<String, dynamic>? ?? {};
+  final counts = raw.map((key, value) => MapEntry(key, value as int));
+  _countsVersion[counts] = version;
+  return counts;
 });
+
+/// The [contextVersion] that each result of [listCountsProvider] was asked in.
+/// One that an app's override returns has none.
+final _countsVersion = Expando<int>();
+
+/// The counts to show: the last that [listCountsProvider] loaded in the current
+/// context, so a refresh that fails keeps them. Empty until there are any.
+///
+/// It names its dependency for an app that overrides that in a nested scope.
+final shownListCountsProvider = Provider<Map<String, int>>((ref) {
+  final current = ref.watch(contextVersion);
+  final counts = ref.watch(listCountsProvider).valueOrNull;
+  if (counts == null) return const {};
+  return (_countsVersion[counts] ?? current) == current ? counts : const {};
+}, dependencies: [listCountsProvider]);
 
 /// StateNotifier for managing items state
 class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {

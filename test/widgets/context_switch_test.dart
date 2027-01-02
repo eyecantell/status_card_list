@@ -9,7 +9,9 @@ import 'package:status_card_list/models/card_list_config.dart';
 import 'package:status_card_list/models/list_config.dart';
 import 'package:status_card_list/providers/context_provider.dart';
 import 'package:status_card_list/providers/data_source_provider.dart';
+import 'package:status_card_list/providers/items_provider.dart';
 import 'package:status_card_list/providers/lists_provider.dart';
+import 'package:status_card_list/providers/view_mode_provider.dart';
 import 'package:status_card_list/screens/home_screen.dart';
 
 import '../support/gated_data_source.dart';
@@ -33,7 +35,8 @@ void main() {
   });
 
   Future<void> show(WidgetTester tester,
-      [Future<void> Function(String)? onContextChanged]) async {
+      [Future<void> Function(String)? onContextChanged,
+      Widget Function(Map<String, int> counts)? emptyState]) async {
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
       child: Consumer(builder: (_, widgetRef, __) {
@@ -44,6 +47,9 @@ void main() {
               searchEnabled: true,
               onCreateList: () {},
               onContextChanged: onContextChanged,
+              emptyStateBuilder: emptyState == null
+                  ? null
+                  : (_, __, ___, counts) => emptyState(counts),
             ),
           ),
         );
@@ -303,6 +309,72 @@ void main() {
     expectOn('a');
     expect(drawer, findsNothing);
   });
+
+  // Each context has as many cards in every list: 41 in a, 52 in b.
+  group('the counts of the old context are not shown', () {
+    Future<void> openMenu(WidgetTester tester) async {
+      await tester.tap(find.byIcon(Icons.arrow_drop_down).first);
+      await tester.pumpAndSettle();
+    }
+
+    final places = <String, Future<void> Function(WidgetTester)?>{
+      'drawer': openDrawer,
+      'list menu': openMenu,
+      'board': null,
+      'empty view': null,
+    };
+    for (final MapEntry(key: place, value: open) in places.entries) {
+      for (final fails in [false, true]) {
+        testWidgets('in the $place, where the new ones ${fails ? 'fail' : 'load'}',
+            (tester) async {
+          Future<void> expectCount(int? count) async {
+            await open?.call(tester);
+            for (final each in [41, 52]) {
+              expect(find.textContaining('$each'),
+                  each == count ? findsWidgets : findsNothing);
+            }
+            if (open != null) {
+              tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+              await tester.pumpAndSettle();
+            }
+          }
+
+          source.counts = {'a': 41, 'b': 52};
+          if (place == 'board') {
+            container.read(viewModeProvider.notifier).set('kanban');
+          }
+          if (place == 'empty view') source.pageSize = 0;
+          await show(
+            tester,
+            null,
+            place == 'empty view'
+                ? (counts) => Text('Counts: ${counts.values.join(' ')}')
+                : null,
+          );
+          await expectCount(41);
+
+          final gate = source.holdNext('getStatus');
+          await source.switchContext('b');
+          resetContextState(ref, defaultListId: source.defaultListId);
+          await tester.pumpAndSettle();
+          await expectCount(null);
+
+          fails ? gate.completeError(StateError('refused')) : gate.complete();
+          await tester.pumpAndSettle();
+          await expectCount(fails ? null : 52);
+
+          // A refresh that fails keeps what is shown.
+          final refresh = source.holdNext('getStatus');
+          container.invalidate(listCountsProvider);
+          await tester.pumpAndSettle();
+          refresh.completeError(StateError('refused'));
+          await tester.pumpAndSettle();
+          expect(container.read(listCountsProvider).hasError, isTrue);
+          await expectCount(fails ? null : 52);
+        });
+      }
+    }
+  });
 }
 
 class _Source extends GatedDataSource implements MultiContextDataSource {
@@ -313,6 +385,9 @@ class _Source extends GatedDataSource implements MultiContextDataSource {
 
   /// The contexts whose lists are all hidden.
   final hidden = <String>{};
+
+  /// How many cards each list of a context has, where that is set.
+  Map<String, int> counts = {};
 
   /// Holds the next switch.
   Completer<void>? switching;
@@ -331,6 +406,17 @@ class _Source extends GatedDataSource implements MultiContextDataSource {
       for (final list in await super.loadLists())
         list.copyWith(isHidden: hide || list.isHidden),
     ];
+  }
+
+  @override
+  Future<Map<String, dynamic>> getStatus() async {
+    final count = counts[context];
+    final status = await super.getStatus();
+    if (count == null) return status;
+    final lists = (status['counts'] as Map<String, dynamic>).keys;
+    return {
+      'counts': <String, dynamic>{for (final id in lists) id: count},
+    };
   }
 
   @override

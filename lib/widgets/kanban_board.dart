@@ -29,7 +29,7 @@ class KanbanBoard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final counts = ref.watch(listCountsProvider).valueOrNull ?? {};
+    final counts = ref.watch(shownListCountsProvider);
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
