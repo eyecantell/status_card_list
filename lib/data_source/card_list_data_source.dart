@@ -37,7 +37,8 @@ abstract class CardListDataSource {
     required int newPosition,
   });
 
-  /// Load all list configurations, including item counts per list.
+  /// Load all list configurations, hidden ones included. A swipe action, button
+  /// or card icon that points at a list that is not among them is not shown.
   Future<List<ListConfig>> loadLists();
 
   /// Update a list's configuration (sort mode, name, icon, color, etc.).
@@ -47,7 +48,8 @@ abstract class CardListDataSource {
   /// JSON keys as produced by [ListConfig.toJson]. Sending a partial payload
   /// avoids clobbering fields another session may have changed (e.g. a
   /// rename) with this client's cached copy. Default implementation falls
-  /// back to a full [updateList] for data sources without partial support.
+  /// back to a full [updateList] for data sources without partial support;
+  /// two saves of one list at the same time can then undo each other.
   Future<void> updateListFields(
     String listId,
     ListConfig config,

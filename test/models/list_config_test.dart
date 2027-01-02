@@ -3,6 +3,34 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:status_card_list/models/list_config.dart';
 
 void main() {
+  test('the fields that changed are put into another copy, and no others', () {
+    const before = ListConfig(
+      uuid: 'a',
+      name: 'A',
+      swipeActions: {'left': 'b', 'right': 'c'},
+      buttons: {'star': 'b'},
+      cardIcons: [CardIconEntry(iconName: 'star', targetListId: 'b')],
+      stageOrder: 2,
+    );
+    final after = before.copyWith(
+      swipeActions: {'right': 'c'},
+      cardIcons: [
+        const CardIconEntry(iconName: 'star', targetListId: 'c', tooltip: 't'),
+      ],
+    );
+    expect(before.fieldsChangedFrom(before.copyWith()), isEmpty);
+    final reordered = before.copyWith(swipeActions: {'right': 'c', 'left': 'b'});
+    expect(reordered.fieldsChangedFrom(before), isEmpty);
+    final fields = after.fieldsChangedFrom(before);
+    expect(fields, {'swipeActions', 'cardIcons'});
+
+    final now = before.copyWith(sortMode: 'title', isHidden: true);
+    expect(
+      now.withFieldsOf(after, fields),
+      after.copyWith(sortMode: 'title', isHidden: true),
+    );
+  });
+
   group('ListConfig', () {
     late ListConfig testConfig;
 

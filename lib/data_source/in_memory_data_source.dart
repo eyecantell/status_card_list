@@ -135,9 +135,11 @@ class InMemoryDataSource implements CardListDataSource {
     String listId,
     ListConfig config,
     Set<String> fields,
-  ) =>
-      // Local storage has no partial-write concern — full replace.
-      updateList(listId, config);
+  ) async {
+    final stored = _configs.where((c) => c.uuid == listId).firstOrNull;
+    if (stored == null) return;
+    await updateList(listId, stored.withFieldsOf(config, fields));
+  }
 
   @override
   Future<String?> findListContainingItem(String itemId) async {
