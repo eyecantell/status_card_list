@@ -244,6 +244,28 @@ void main() {
     });
   }
 
+  test('a card moved after the later of two refreshes does not come back',
+      () async {
+    final lists = (await source.loadLists()).map((c) => c.uuid).toList();
+    final provider = kanbanItemsProvider(lists[0]);
+    container.listen(itemsProvider, (_, __) {});
+    container.listen(provider, (_, __) {});
+    await settle();
+    final answer = source.holdNextAnswer();
+    final notifier = container.read(provider.notifier);
+    final first = notifier.refresh();
+    await settle();
+    await notifier.refresh();
+    expect(container.read(provider).isLoading, isFalse);
+    expect(notifier.isLoadUnderWay, isTrue);
+    await container.read(actionsProvider).moveItem('2', lists[0], lists[1]);
+    answer.complete();
+    await first;
+    await settle();
+    expect(container.read(provider).requireValue.map((i) => i.id), ['1', '3']);
+    expect(notifier.isLoadUnderWay, isFalse);
+  });
+
   test('a move after a drag with no load under way loads no column again',
       () async {
     final lists = (await source.loadLists()).map((c) => c.uuid).toList();

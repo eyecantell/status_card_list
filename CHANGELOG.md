@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`KanbanColumnNotifier.isLoadUnderWay`** — whether a load of a board column is under way, which the column's state does not say once a card was dragged meanwhile.
 - **`shownListCountsProvider`** — the list counts to show: those that `listCountsProvider` last loaded in the current context, and none until it has. An app that shows counts itself should watch it in place of `listCountsProvider`, which keeps the old context's counts until new ones load.
 - **`ListConfigsNotifier.updateConfig(from:)`** — pass the config that the new one was made from, and only what differs is saved, through `updateListFields`. The settings dialog of `HomeScreen` does so. Without it the whole list is saved, as before.
 - **`resetContextStateIn()`** — `resetContextState()` for a caller that holds a `ProviderContainer`, whose widget may be gone by the time a switch ends.
