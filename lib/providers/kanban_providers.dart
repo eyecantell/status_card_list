@@ -37,6 +37,9 @@ class KanbanColumnNotifier
   /// Set while places in this column are being saved.
   _ColumnOrder? _order;
 
+  /// The places being saved in this context, whatever loads come between.
+  _Saves _saves = _Saves();
+
   /// The loads of this build that are under way: a refresh can overlap another.
   Set<Object> _loads = {};
 
@@ -70,6 +73,7 @@ class KanbanColumnNotifier
     _firstVersion ??= version;
     final switched = _version != null && _version != version;
     _version = version;
+    if (switched) _saves = _Saves();
     // A loading state keeps the value before it: first let go of the old
     // context's items.
     if (switched) {
@@ -173,7 +177,9 @@ class KanbanColumnNotifier
   }
 
   /// Moves an item to another place in this column. Returns false when that was
-  /// not saved; the order is then as if the item had not been moved.
+  /// not saved; the order is then as if the item had not been moved. Where the
+  /// column was being loaded meanwhile, it is loaded again once no place in it
+  /// is being saved.
   Future<bool> reorderItem(int oldIndex, int newIndex) async {
     final items = state.valueOrNull ?? [];
     if (oldIndex >= items.length) return true;
@@ -194,6 +200,8 @@ class KanbanColumnNotifier
     // Persist to server
     order.steps.add(step);
     order.saving++;
+    final saves = _saves;
+    saves.pending++;
     var saved = true;
     try {
       await dataSource.updateItemPosition(
@@ -213,8 +221,20 @@ class KanbanColumnNotifier
         ]);
       }
     }
+    // A load that ran meanwhile, over by now or not, may have been answered
+    // before the save, and so bring the old order.
+    if (saved && (isLoadUnderWay || !identical(_order, order))) {
+      saves.needLoad = true;
+    }
     order.saving--;
     if (order.saving == 0 && identical(_order, order)) _order = null;
+    saves.pending--;
+    // Not while another is being saved: the load would put that one back.
+    if (saves.pending == 0 && saves.needLoad) {
+      saves.needLoad = false;
+      // With no build, the next one is yet to load.
+      if (_currentBuild != null && !switched()) ref.invalidateSelf();
+    }
     // Invalidate list view cache so it picks up new positions
     if (saved && !switched()) ref.invalidate(itemsProvider);
     return saved;
@@ -237,6 +257,14 @@ class _Step {
 
   final String itemId;
   final int? index;
+}
+
+/// The places of a column that are being saved.
+class _Saves {
+  int pending = 0;
+
+  /// Whether the column has to be loaded again when none is pending.
+  bool needLoad = false;
 }
 
 /// The order of a column while places in it are being saved. One that is
