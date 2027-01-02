@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`KanbanColumnNotifier.isLoadUnderWay`** — whether a load of a board column is under way, which the column's state does not say once a card was dragged meanwhile.
 - **`shownListCountsProvider`** — the list counts to show: those that `listCountsProvider` last loaded in the current context, and none until it has. An app that shows counts itself should watch it in place of `listCountsProvider`, which keeps the old context's counts until new ones load.
 - **`ListConfigsNotifier.updateConfig(from:)`** — pass the config that the new one was made from, and only what differs is saved, through `updateListFields`. The settings dialog of `HomeScreen` does so. Without it the whole list is saved, as before.
 - **`resetContextStateIn()`** — `resetContextState()` for a caller that holds a `ProviderContainer`, whose widget may be gone by the time a switch ends.
@@ -41,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`ItemsNotifier.sortItems()` public method** — sorting logic moved to `SortOption` comparators and `InMemoryDataSource`.
 
 ### Fixed
+- **A card on the board that came back after a move** — where a card was dragged within a column while that column loaded, and another was then moved out of it, the load could put the moved one back. The column is now loaded again after such a move, as it was without the drag.
 - **Counts of the old context after a switch** — the drawer, the list menu, the board's column headers and `emptyStateBuilder` no longer show them while the new context's counts load, or after they fail to. They show 0, and `emptyStateBuilder` is given an empty map, as when the app starts. A refresh that fails still keeps the last counts. An app that overrides `listCountsProvider` has its counts shown as it returns them.
 - **Saves of one list that undid each other** — settings, a sort order and the clean-up after a delete each save only the fields they change, so that none puts back what another changed meanwhile, and a list made during a clean-up stays. The list's name still goes with settings and a clean-up, and can put back a rename made on another device. Settings that were not changed are not sent. `InMemoryDataSource.updateListFields` writes the named fields only. A data source that does not have its own `updateListFields` still writes the whole list, and there two saves at the same time can still undo each other.
 - **Actions that point at a deleted list** — each time the lists load, a swipe action, button or card icon that points at a list that is not among them is left out. One stayed where the context was switched during the delete, or the lists had failed to load. Nothing is written for this. `loadLists` has to give every list, hidden ones included: an action that points at a list it leaves out is no longer shown.
