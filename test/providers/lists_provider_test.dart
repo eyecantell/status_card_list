@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:status_card_list/models/item.dart';
+import 'package:status_card_list/models/list_config.dart';
 import 'package:status_card_list/data_source/in_memory_data_source.dart';
 import 'package:status_card_list/providers/actions_provider.dart';
 import 'package:status_card_list/providers/data_source_provider.dart';
@@ -223,6 +226,16 @@ void main() {
     ListConfigsNotifier notifier() =>
         container.read(listConfigsProvider.notifier);
 
+    List<ListConfig> shown() =>
+        container.read(listConfigsProvider).requireValue;
+
+    Iterable<String> targets([List<ListConfig>? lists]) =>
+        (lists ?? shown()).expand((c) => [
+              ...c.swipeActions.values,
+              ...c.buttons.values,
+              ...c.cardIcons.map((e) => e.targetListId),
+            ]);
+
     test('a load that fails shows its error', () async {
       source.holdNext('loadLists').completeError(StateError('refused'));
       await notifier().refresh();
@@ -337,18 +350,131 @@ void main() {
           container.read(listConfigsProvider).requireValue.map((c) => c.uuid);
       expect(ids, contains(made.uuid));
       expect(ids, isNot(contains(lists.last.uuid)));
+      expect(targets(), isNot(contains(lists.last.uuid)));
     });
 
     test('sanitizeConfigs drops what points at a deleted list', () async {
-      final first = container.read(listConfigsProvider).requireValue.first;
+      final first = shown().first;
       await notifier().sanitizeConfigs({first.uuid});
-      final targets = container.read(listConfigsProvider).requireValue.expand(
-          (c) => [
-                ...c.swipeActions.values,
-                ...c.buttons.values,
-                ...c.cardIcons.map((e) => e.targetListId),
-              ]);
-      expect(targets, everyElement(first.uuid));
+      expect(targets(), everyElement(first.uuid));
+      expect(targets(), isNotEmpty);
+      expect(await source.loadLists(), shown());
+    });
+
+    for (final settingsFirst in [true, false]) {
+      test('a sort order and settings saved at once both stay, '
+          '${settingsFirst ? 'settings' : 'sort order'} first', () async {
+        final list = shown().first;
+        final gates = <Completer<void>>[];
+        final settings = source.holdNext('updateListFields');
+        final saved = notifier()
+            .updateConfig(list.copyWith(iconName: 'star'), from: list);
+        final sort = source.holdNext('updateListFields');
+        final sorted = notifier().setSortMode(list.uuid, 'title');
+        gates.addAll(settingsFirst ? [settings, sort] : [sort, settings]);
+        for (final gate in gates) {
+          gate.complete();
+          await Future<void>.delayed(Duration.zero);
+        }
+        expect(await saved, isTrue);
+        expect(await sorted, isTrue);
+        final both = list.copyWith(iconName: 'star', sortMode: 'title');
+        expect(shown().first, both);
+        expect((await source.loadLists()).first, both);
+      });
+    }
+
+    test('two saves of different settings of one list both stay', () async {
+      final list = shown().first;
+      final gate = source.holdNext('updateListFields');
+      final icon = notifier()
+          .updateConfig(list.copyWith(iconName: 'star'), from: list);
+      await notifier().updateConfig(list.copyWith(colorValue: 1), from: list);
+      gate.complete();
+      await icon;
+      final both = list.copyWith(iconName: 'star', colorValue: 1);
+      expect(shown().first, both);
+      expect((await source.loadLists()).first, both);
+    });
+
+    test('what is saved or made while a delete cleans up stays', () async {
+      final [first, ..., last] = shown();
+      final gate = source.holdNext('updateListFields');
+      final deleted = notifier().deleteConfig(last.uuid);
+      await Future<void>.delayed(Duration.zero);
+      expect(source.calls('updateListFields'), 1);
+      await notifier().setSortMode(first.uuid, 'title');
+      final made = await notifier().createConfig(name: 'made');
+      gate.complete();
+      await deleted;
+
+      expect(shown().first.sortMode, 'title');
+      expect(shown().map((c) => c.uuid), contains(made.uuid));
+      expect(targets(), isNot(contains(last.uuid)));
+      expect(await source.loadLists(), shown());
+    });
+
+    test('settings saved while a delete cleans up the same list stay',
+        () async {
+      final [_, second, last] = shown();
+      final gate = source.holdNext('updateListFields');
+      final deleted = notifier().deleteConfig(last.uuid);
+      await Future<void>.delayed(Duration.zero);
+      final before = shown().first;
+      final after = before.copyWith(
+          swipeActions: {'left': second.uuid, 'right': second.uuid});
+      expect(await notifier().updateConfig(after, from: before), isTrue);
+      gate.complete();
+      await deleted;
+      expect(shown().first, after);
+      expect(await source.loadLists(), shown());
+    });
+
+    test('settings saved during a clean-up stay when the lists load again',
+        () async {
+      final [first, _, last] = shown();
+      final gate = source.holdNext('updateListFields');
+      final deleted = notifier().deleteConfig(last.uuid);
+      await Future<void>.delayed(Duration.zero);
+      final before = shown()[1];
+      final after = before.copyWith(
+          swipeActions: {'left': first.uuid, 'right': first.uuid});
+      expect(await notifier().updateConfig(after, from: before), isTrue);
+      final load = source.holdNext('loadLists');
+      final loaded = notifier().refresh();
+      gate.complete();
+      await deleted;
+      load.complete();
+      await loaded;
+      expect(shown()[1].swipeActions, after.swipeActions);
+      expect(targets(), isNot(contains(last.uuid)));
+    });
+
+    test('only the lists that point at a deleted one are saved', () async {
+      await notifier().createConfig(name: 'points nowhere');
+      final last = shown()[2];
+      final pointing = shown().where(
+          (c) => c.uuid != last.uuid && targets([c]).contains(last.uuid));
+      final count = pointing.length;
+      expect(count, shown().length - 2);
+      await notifier().deleteConfig(last.uuid);
+      expect(source.calls('updateListFields'), count);
+    });
+
+    test('a clean-up that is refused for one list goes on with the rest',
+        () async {
+      final last = shown().last;
+      final gate = source.holdNext('updateListFields');
+      final deleted = notifier().deleteConfig(last.uuid);
+      await Future<void>.delayed(Duration.zero);
+      gate.completeError(StateError('refused'));
+      await deleted;
+      expect(targets(), isNot(contains(last.uuid)));
+      expect(source.calls('updateListFields'), greaterThan(1));
+      expect(targets(await source.loadLists()), contains(last.uuid));
+
+      await notifier().refresh();
+      expect(targets(), isNot(contains(last.uuid)));
     });
   });
 }

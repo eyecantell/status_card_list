@@ -315,7 +315,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   !switched() &&
                   await ref
                       .read(listConfigsProvider.notifier)
-                      .updateConfig(updatedConfig);
+                      .updateConfig(updatedConfig, from: config);
               if (!saved) {
                 showSaveFailedMessage(
                   messenger,

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/list_config.dart';
 import '../models/item.dart';
@@ -102,7 +103,12 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
     state = const AsyncValue.loading();
     final loaded = await AsyncValue.guard(_dataSource.loadLists);
     if (!mounted) return;
-    state = loaded;
+    // A list deleted earlier can still be pointed at: where the context was
+    // switched, or the lists had failed to load, its clean-up was not done.
+    state = loaded.whenData((configs) {
+      final ids = {for (final config in configs) config.uuid};
+      return [for (final config in configs) config.pointingOnlyAt(ids)];
+    });
   }
 
   /// Reload configs from data source
@@ -126,14 +132,27 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
 
   /// Update a single config. Returns whether it was saved; when it was not, the
   /// lists stay as they were.
-  Future<bool> updateConfig(ListConfig config) async {
-    if (_find(config.uuid) == null) return false;
+  ///
+  /// Pass as [from] the config that [config] was made from. Only the fields
+  /// that differ are then changed, so that another save of the same list, such
+  /// as of its sort order, is not undone. A [ListConfig.stageOrder] is not
+  /// changed that way. Without [from], [config] takes the place of the whole
+  /// list.
+  Future<bool> updateConfig(ListConfig config, {ListConfig? from}) async {
+    final current = _find(config.uuid);
+    if (current == null) return false;
+    final fields = from == null ? null : config.fieldsChangedFrom(from);
+    if (fields != null && fields.isEmpty) return true;
+    ListConfig change(ListConfig list) =>
+        fields == null ? config : list.withFieldsOf(config, fields);
     try {
-      await _dataSource.updateList(config.uuid, config);
+      await (fields == null
+          ? _dataSource.updateList(config.uuid, config)
+          : _saveFields(change(current), fields));
     } catch (_) {
       return false;
     }
-    _replace(config.uuid, (_) => config);
+    _replace(config.uuid, change);
     return true;
   }
 
@@ -150,8 +169,8 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
   /// Delete a list and remove it from state
   Future<void> deleteConfig(String listId) async {
     await _dataSource.deleteList(listId);
-    // The clean-up below would go to the new context. The old one's lists keep
-    // their references to the deleted list (TD-005).
+    // The clean-up below would go to the new context. The old one's lists are
+    // cleaned when they load again.
     if (!mounted) return;
     final configs = state.valueOrNull;
     if (configs == null) return;
@@ -178,45 +197,53 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
     return true;
   }
 
-  /// Sanitize configs by removing references to deleted lists
+  /// Takes what points at a list that is not in [validListIds] out of the
+  /// other lists, and saves those that had any. One whose save fails is clean
+  /// here all the same, and is cleaned again each time the lists load. So the
+  /// saves stop where the lists load again meanwhile: what the lists were
+  /// before that may be out of date.
   Future<void> sanitizeConfigs(Set<String> validListIds) async {
     final configs = state.valueOrNull;
     if (configs == null) return;
-
-    var needsUpdate = false;
-    final updated = configs.map((config) {
-      final cleanedSwipeActions = Map<String, String>.from(config.swipeActions);
-      cleanedSwipeActions
-          .removeWhere((_, targetId) => !validListIds.contains(targetId));
-
-      final cleanedButtons = Map<String, String>.from(config.buttons);
-      cleanedButtons
-          .removeWhere((_, targetId) => !validListIds.contains(targetId));
-
-      final cleanedCardIcons = config.cardIcons
-          .where((entry) => validListIds.contains(entry.targetListId))
-          .toList();
-
-      if (cleanedSwipeActions.length != config.swipeActions.length ||
-          cleanedButtons.length != config.buttons.length ||
-          cleanedCardIcons.length != config.cardIcons.length) {
-        needsUpdate = true;
-        return config.copyWith(
-          swipeActions: cleanedSwipeActions,
-          buttons: cleanedButtons,
-          cardIcons: cleanedCardIcons,
-        );
-      }
-      return config;
-    }).toList();
-
-    if (needsUpdate) {
-      for (final config in updated) {
-        await _dataSource.updateList(config.uuid, config);
+    final cleaned = [
+      for (final config in configs) config.pointingOnlyAt(validListIds),
+    ];
+    final changed = {
+      for (final (index, config) in cleaned.indexed)
+        if (!identical(config, configs[index]))
+          config: config.fieldsChangedFrom(configs[index]),
+    };
+    if (changed.isEmpty) return;
+    state = AsyncValue.data(cleaned);
+    for (final MapEntry(key: config, value: fields) in changed.entries) {
+      ListConfig? sent;
+      while (true) {
+        // As it now is: null where it is gone, or the lists load
+        final now = _find(config.uuid);
+        if (now == null) break;
+        // Once more only where the person set these fields during the save,
+        // which can have undone that
+        if (sent != null &&
+            !now.fieldsChangedFrom(sent).any(fields.contains)) {
+          break;
+        }
+        sent = now;
+        try {
+          await _saveFields(now, fields);
+        } catch (e) {
+          debugPrint('A list still points at a deleted one, not saved: $e');
+          if (!mounted) return;
+          break;
+        }
         // The data source now serves another context: send it no more of these.
         if (!mounted) return;
       }
-      state = AsyncValue.data(updated);
     }
   }
+
+  /// Saves [fields] of [config] alone, so that no other change to the list is
+  /// undone. The name goes with them: a server that keeps none of the others
+  /// may refuse a save with nothing in it that it knows.
+  Future<void> _saveFields(ListConfig config, Set<String> fields) =>
+      _dataSource.updateListFields(config.uuid, config, {'name', ...fields});
 }

@@ -22,6 +22,15 @@ import '../support/gated_data_source.dart';
 /// Lets every pending microtask and zero-length timer run.
 Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 20));
 
+/// The ids of the lists that [lists] point at.
+List<String> targetsOf(List<ListConfig> lists) => [
+      for (final list in lists) ...[
+        ...list.swipeActions.values,
+        ...list.buttons.values,
+        for (final icon in list.cardIcons) icon.targetListId,
+      ],
+    ];
+
 /// A context switch replaces the notifiers while their calls are in flight.
 /// What a replaced one gets back must raise nothing and write nothing. An
 /// uncaught error fails the test by itself.
@@ -111,13 +120,20 @@ void main() {
       container.read(listConfigsProvider);
       gate.complete();
       await call;
+      expect(source.calls('updateListFields'), 0);
       expect(source.calls('updateList'), 0);
+
+      // Back in that context
+      container.invalidate(listConfigsProvider);
+      final lists = await loaded();
+      expect(targetsOf(lists), isNotEmpty);
+      expect(targetsOf(lists), isNot(contains(config.uuid)));
     });
 
     test('sanitizeConfigs sends the new context no list of the old', () async {
       final configs = await loaded();
       expect(configs.length, greaterThan(1));
-      final gate = source.holdNext('updateList');
+      final gate = source.holdNext('updateListFields');
       final call = container
           .read(listConfigsProvider.notifier)
           .sanitizeConfigs({configs.first.uuid});
@@ -125,7 +141,10 @@ void main() {
       container.read(listConfigsProvider);
       gate.complete();
       await call;
-      expect(source.calls('updateList'), 1);
+      expect(source.calls('updateListFields'), 1);
+
+      container.invalidate(listConfigsProvider);
+      expect(targetsOf(await loaded()), isNotEmpty);
     });
   });
 
