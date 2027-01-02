@@ -31,6 +31,7 @@ class ListConfig with _$ListConfig {
       _$ListConfigFromJson(json);
 
   /// The JSON keys, as [toJson] has them, whose values differ from [other]'s.
+  /// [stageOrder] is never among them, since the JSON leaves it out.
   Set<String> fieldsChangedFrom(ListConfig other) {
     final before = other.toJson();
     // The order of the keys of a map, such as the swipe actions, says nothing.

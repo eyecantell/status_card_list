@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/list_config.dart';
 import '../models/item.dart';
@@ -134,8 +135,9 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
   ///
   /// Pass as [from] the config that [config] was made from. Only the fields
   /// that differ are then changed, so that another save of the same list, such
-  /// as of its sort order, is not undone. Without it [config] takes the place
-  /// of the whole list.
+  /// as of its sort order, is not undone. A [ListConfig.stageOrder] is not
+  /// changed that way. Without [from], [config] takes the place of the whole
+  /// list.
   Future<bool> updateConfig(ListConfig config, {ListConfig? from}) async {
     final current = _find(config.uuid);
     if (current == null) return false;
@@ -204,23 +206,36 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
     final cleaned = [
       for (final config in configs) config.pointingOnlyAt(validListIds),
     ];
-    final changedIds = [
+    final changed = {
       for (final (index, config) in cleaned.indexed)
-        if (!identical(config, configs[index])) config.uuid,
-    ];
-    if (changedIds.isEmpty) return;
+        if (!identical(config, configs[index]))
+          config: config.fieldsChangedFrom(configs[index]),
+    };
+    if (changed.isEmpty) return;
     state = AsyncValue.data(cleaned);
-    for (final listId in changedIds) {
-      // As it now is: it may have changed during the save before
-      final config = _find(listId);
-      if (config == null) continue;
-      try {
-        await _saveFields(config, {'swipeActions', 'buttons', 'cardIcons'});
-      } catch (_) {
-        // See above
+    for (final MapEntry(key: config, value: fields) in changed.entries) {
+      ListConfig? sent;
+      while (true) {
+        // As it now is, or as last known while the lists load again
+        final now = state.hasValue ? _find(config.uuid) : sent ?? config;
+        // Gone; or saved, and the person has not set these fields meanwhile,
+        // which that save can have undone
+        if (now == null) break;
+        if (sent != null &&
+            !now.fieldsChangedFrom(sent).any(fields.contains)) {
+          break;
+        }
+        sent = now;
+        try {
+          await _saveFields(now, fields);
+        } catch (e) {
+          debugPrint('A list still points at a deleted one, not saved: $e');
+          if (!mounted) return;
+          break;
+        }
+        // The data source now serves another context: send it no more of these.
+        if (!mounted) return;
       }
-      // The data source now serves another context: send it no more of these.
-      if (!mounted) return;
     }
   }
 

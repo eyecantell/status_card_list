@@ -414,6 +414,37 @@ void main() {
       expect(await source.loadLists(), shown());
     });
 
+    test('settings saved while a delete cleans up the same list stay',
+        () async {
+      final [_, second, last] = shown();
+      final gate = source.holdNext('updateListFields');
+      final deleted = notifier().deleteConfig(last.uuid);
+      await Future<void>.delayed(Duration.zero);
+      final before = shown().first;
+      final after = before.copyWith(
+          swipeActions: {'left': second.uuid, 'right': second.uuid});
+      expect(await notifier().updateConfig(after, from: before), isTrue);
+      gate.complete();
+      await deleted;
+      expect(shown().first, after);
+      expect(await source.loadLists(), shown());
+    });
+
+    test('a clean-up goes on while the lists load again', () async {
+      final last = shown().last;
+      final gate = source.holdNext('updateListFields');
+      final deleted = notifier().deleteConfig(last.uuid);
+      await Future<void>.delayed(Duration.zero);
+      final load = source.holdNext('loadLists');
+      final loaded = notifier().refresh();
+      gate.complete();
+      await deleted;
+      expect(targets(await source.loadLists()), isNot(contains(last.uuid)));
+      load.complete();
+      await loaded;
+      expect(await source.loadLists(), shown());
+    });
+
     test('only the lists that point at a deleted one are saved', () async {
       await notifier().createConfig(name: 'points nowhere');
       final last = shown()[2];
