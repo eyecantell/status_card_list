@@ -199,7 +199,9 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
 
   /// Takes what points at a list that is not in [validListIds] out of the
   /// other lists, and saves those that had any. One whose save fails is clean
-  /// here all the same, and is cleaned again each time the lists load.
+  /// here all the same, and is cleaned again each time the lists load. So the
+  /// saves stop where the lists load again meanwhile: what the lists were
+  /// before that may be out of date.
   Future<void> sanitizeConfigs(Set<String> validListIds) async {
     final configs = state.valueOrNull;
     if (configs == null) return;
@@ -216,11 +218,11 @@ class ListConfigsNotifier extends StateNotifier<AsyncValue<List<ListConfig>>> {
     for (final MapEntry(key: config, value: fields) in changed.entries) {
       ListConfig? sent;
       while (true) {
-        // As it now is, or as last known while the lists load again
-        final now = state.hasValue ? _find(config.uuid) : sent ?? config;
-        // Gone; or saved, and the person has not set these fields meanwhile,
-        // which that save can have undone
+        // As it now is: null where it is gone, or the lists load
+        final now = _find(config.uuid);
         if (now == null) break;
+        // Once more only where the person set these fields during the save,
+        // which can have undone that
         if (sent != null &&
             !now.fieldsChangedFrom(sent).any(fields.contains)) {
           break;
