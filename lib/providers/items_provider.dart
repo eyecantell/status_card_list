@@ -68,12 +68,14 @@ final _countsVersion = Expando<int>();
 
 /// The counts to show: the last that [listCountsProvider] loaded in the current
 /// context, so a refresh that fails keeps them. Empty until there are any.
+///
+/// It names its dependency for an app that overrides that in a nested scope.
 final shownListCountsProvider = Provider<Map<String, int>>((ref) {
   final current = ref.watch(contextVersion);
   final counts = ref.watch(listCountsProvider).valueOrNull;
   if (counts == null) return const {};
   return (_countsVersion[counts] ?? current) == current ? counts : const {};
-});
+}, dependencies: [listCountsProvider]);
 
 /// StateNotifier for managing items state
 class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {

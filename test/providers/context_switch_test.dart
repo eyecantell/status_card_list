@@ -360,8 +360,6 @@ void main() {
     });
   });
 
-  // The real screen, showing the board, in each of the two ways contexts can
-  // name their lists.
   group('shownListCountsProvider', () {
     test('has none of the old context when first read after the switch',
         () async {
@@ -393,8 +391,29 @@ void main() {
       app.read(contextVersion.notifier).state++;
       expect(app.read(shownListCountsProvider), {'list': 7});
     });
+
+    testWidgets("the screen shows an app's own counts from a nested scope",
+        (tester) async {
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: ProviderScope(
+          overrides: [
+            listCountsProvider.overrideWith(
+              (ref) async => {source.defaultListId: 77},
+            ),
+          ],
+          child: const MaterialApp(home: HomeScreen()),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('(77)'), findsOneWidget);
+    });
   });
 
+  // The real screen, showing the board, in each of the two ways contexts can
+  // name their lists.
   group('HomeScreen on the board', () {
     for (final sharedIds in [false, true]) {
       final ids = sharedIds ? 'the same list ids' : 'list ids of their own';
