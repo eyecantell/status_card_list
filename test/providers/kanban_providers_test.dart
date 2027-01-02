@@ -314,26 +314,34 @@ void main() {
       });
     }
 
-    test('loads nothing after a context switch, nor holds a load back there',
-        () async {
-      await startLoad(refreshes: false);
-      final gate = source.holdNext('updateItemPosition');
-      final old = notifier().reorderItem(0, 3);
-      container.read(contextVersion.notifier).state++;
-      await settle();
+    for (final endsFirst in [false, true]) {
+      test(
+          'loads nothing after a context switch, nor holds a load back there, '
+          'ending ${endsFirst ? 'before' : 'after'} a drag there', () async {
+        await startLoad(refreshes: false);
+        final gate = source.holdNext('updateItemPosition');
+        final old = notifier().reorderItem(0, 3);
+        container.read(contextVersion.notifier).state++;
+        await settle();
 
-      final answer = await startLoad(refreshes: false);
-      expect(await notifier().reorderItem(0, 2), isTrue);
-      answer.complete();
-      await settle();
-      expect(ids(), ['2', '1', '3']);
+        Future<void> endOld() async {
+          final loads = source.calls('loadItems');
+          gate.complete();
+          expect(await old, isTrue);
+          await settle();
+          expect(source.calls('loadItems'), loads);
+        }
 
-      final loads = source.calls('loadItems');
-      gate.complete();
-      expect(await old, isTrue);
-      await settle();
-      expect(source.calls('loadItems'), loads);
-    });
+        if (endsFirst) await endOld();
+        final answer = await startLoad(refreshes: false);
+        final order = ids();
+        expect(await notifier().reorderItem(0, 2), isTrue);
+        answer.complete();
+        await settle();
+        expect(ids(), [order[1], order[0], order[2]]);
+        if (!endsFirst) await endOld();
+      });
+    }
 
     test('loads nothing when it is refused', () async {
       await notifier().reorderItem(0, 1);
