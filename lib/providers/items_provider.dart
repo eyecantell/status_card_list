@@ -97,9 +97,10 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
 
   /// Whether the items held were loaded for [listId] in its manual order, and
   /// not as the results of a search. In any other case an item's index here
-  /// says nothing of its place in that order.
+  /// says nothing of its place in that order. Nor does it while no page has
+  /// given any, as after a load that failed.
   bool holdsManualOrderOf(String listId) =>
-      _held == (listId, SortOption.manual.id, '');
+      _held == (listId, SortOption.manual.id, '') && _listOrder.isNotEmpty;
 
   /// The place in the list for the item with [itemId] when it is put at [index]
   /// among the other items held: just after the item above it there. An injected

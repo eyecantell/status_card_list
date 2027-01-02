@@ -130,6 +130,9 @@ void main() {
       test('goes on from a linked card after another $what failed to load',
           () async {
         source.pageSize = 1;
+        for (final list in await source.loadLists()) {
+          await source.updateList(list.uuid, list.copyWith(sortMode: 'manual'));
+        }
         if (what == 'search') {
           container.read(searchQueryProvider.notifier).state = 'Task';
         }
@@ -146,6 +149,8 @@ void main() {
         await reload;
         final linked = await source.loadItemDetail('5');
         items.injectItem(linked);
+        // No page has given the place of any card yet, so none can be dragged.
+        expect(items.holdsManualOrderOf(listId), isFalse);
 
         for (var i = 0; i < all; i++) {
           await items.loadMore();
@@ -156,6 +161,7 @@ void main() {
             (await source.loadItems(listId: listId)).items.map((i) => i.id);
         expect(inList, hasLength(all));
         expect(shown(), unorderedEquals({'5', ...inList}));
+        expect(items.holdsManualOrderOf(listId), isTrue);
       });
     }
 
