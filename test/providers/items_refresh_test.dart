@@ -126,6 +126,39 @@ void main() {
       expect(shown(), ['1', '2']);
     });
 
+    for (final what in ['list', 'search']) {
+      test('goes on from a linked card after another $what failed to load',
+          () async {
+        source.pageSize = 1;
+        if (what == 'search') {
+          container.read(searchQueryProvider.notifier).state = 'Task';
+        }
+        await open(first);
+        expect(container.read(itemsHasMoreProvider), isTrue);
+        final listId = what == 'list' ? second : first;
+        container.read(currentListIdProvider.notifier).state = listId;
+        container.read(searchQueryProvider.notifier).state = null;
+        final all = (await source.loadItems(listId: listId)).totalCount;
+        final gate = source.holdNext('loadItems');
+        final reload = items.refresh();
+        await settle();
+        gate.completeError(StateError('refused'));
+        await reload;
+        final linked = await source.loadItemDetail('5');
+        items.injectItem(linked);
+
+        for (var i = 0; i < all; i++) {
+          await items.loadMore();
+          expect(source.lastSearch, isNull);
+        }
+        source.pageSize = null;
+        final inList =
+            (await source.loadItems(listId: listId)).items.map((i) => i.id);
+        expect(inList, hasLength(all));
+        expect(shown(), unorderedEquals({'5', ...inList}));
+      });
+    }
+
     test('from before a reload leaves the spinner of a newer one', () async {
       await openPaged();
       final old = source.holdNextAnswer();

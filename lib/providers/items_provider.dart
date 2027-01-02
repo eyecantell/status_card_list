@@ -91,7 +91,8 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
   final Set<String> _removedIds = {};
 
   /// The list whose items are held, the sort order they came in, and what was
-  /// searched for, which is empty without a search.
+  /// searched for, which is empty without a search. After a load that failed,
+  /// what that load asked for: a next page then starts from there.
   (String, String, String)? _held;
 
   /// Whether the items held were loaded for [listId] in its manual order, and
@@ -128,6 +129,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
     _loading = true;
     _choosingList = true;
     _removedIds.clear();
+    (String, String, String)? asked;
     try {
       // A loadMore() whose notifier was replaced while it waited leaves this
       // true, and one still under way is out of date now.
@@ -190,6 +192,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       final sortMode = currentConfig?.sortMode ?? 'manual';
 
       final searchQuery = _ref.read(searchQueryProvider);
+      asked = (currentListId, sortMode, searchQuery ?? '');
 
       final page = await _dataSource.loadItems(
         listId: currentListId,
@@ -201,7 +204,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       // replacement notifier has its own load, and writing here would throw.
       if (!mounted || generation != _loadGeneration) return;
       final items = _withoutRemoved(page.items);
-      _held = (currentListId, sortMode, searchQuery ?? '');
+      _held = asked;
       _listOrder = [for (final item in items) item.id];
       state = AsyncValue.data(items);
       _ref.read(itemsTotalCountProvider.notifier).state = page.totalCount;
@@ -209,6 +212,7 @@ class ItemsNotifier extends StateNotifier<AsyncValue<List<Item>>> {
       _updateCaches(items, currentListId);
     } catch (e, stack) {
       if (!mounted || generation != _loadGeneration) return;
+      _held = asked;
       _listOrder = [];
       state = AsyncValue.error(e, stack);
     } finally {
